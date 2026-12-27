@@ -1,0 +1,69 @@
+package app.undertone
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.activity.ComponentActivity
+import androidx.test.core.app.ApplicationProvider
+import app.undertone.clone.CloneJob
+import app.undertone.clone.Learned
+import app.undertone.data.*
+import app.undertone.engine.*
+import app.undertone.live.*
+import app.undertone.media.readWav
+import app.undertone.ui.*
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+
+/** Draws every screen with real voice data. Pictures go to the folder named by UNDERTONE_SCREENS. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val app get() = ApplicationProvider.getApplicationContext<App>()
+    private val out = System.getenv("UNDERTONE_SCREENS")
+    private val sample by lazy { app.engine.sample() }
+
+    private fun ready() {
+        assumeTrue(out != null)
+        var n = 0; while (app.voices.voices.value.any { app.previews[it.id] == null } && n++ < 200) { Thread.sleep(20); ShadowLooper.idleMainLooper() }
+    }
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        rule.mainClock.autoAdvance = false // the live chart never comes to rest
+        rule.setContent { UndertoneTheme { androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) { content() } } }
+        repeat(40) { rule.mainClock.advanceTimeByFrame() }; rule.onRoot().captureRoboImage(File(out, "$name.png").path)
+    }
+    private fun audio(name: String) = readWav(app.assets.open("previews/$name.wav"))
+    private fun liveScope() { val s = app.live.scope; s.clear(); val y = audio("Juno"); val late = 4800
+        for (at in 0 until 76_800 step CHUNK) s.push(FloatArray(CHUNK) { sample.getOrElse(at + it) { 0f } }, FloatArray(CHUNK) { y.getOrElse(at + it - late) { 0f } }) }
+    private fun source(done: Float?) = Studio.Source("birthday-speech", 42, null, "video/avc", null, Sonagram.overview(sample.size, Studio.WIDTH) { p, n -> sample.copyOfRange(p, minOf(sample.size, p + n)) },
+        ByteArray(Studio.WIDTH * Sonagram.ROWS).also { val y = audio("Juno"); Sonagram.overview(y.size, Studio.WIDTH) { p, n -> y.copyOfRange(p, minOf(y.size, p + n)) }.data.copyInto(it) }).let { Studio.State(source = it, converting = done) }
+    private val juno get() = Live.State(voiceId = "preset:Juno")
+    private fun night() = RuntimeEnvironment.setQualifiers("+night")
+
+    @Test fun liveOff() { ready(); shot("live_off") { Root(app, Nav()) } }
+    @Test fun liveOn() { ready(); liveScope(); app.live._state.value = juno.copy(phase = Live.Phase.On, delayMs = 310, load = .3f); shot("live_on") { Root(app, Nav()) } }
+    @Test fun liveOnNight() { ready(); night(); liveScope(); app.live._state.value = juno.copy(phase = Live.Phase.On, delayMs = 310); shot("live_on_night") { Root(app, Nav()) } }
+    @Test fun voices() { ready(); shot("voices") { Root(app, Nav().apply { tab = Tab.Voices }) } }
+    @Test fun voicesNight() { ready(); night(); shot("voices_night") { Root(app, Nav().apply { tab = Tab.Voices }) } }
+    @Test fun convertEmpty() { ready(); shot("convert_empty") { Root(app, Nav().apply { tab = Tab.Convert }) } }
+    @Test fun convertReady() { ready(); app.studio._state.value = source(null); shot("convert_ready") { Root(app, Nav().apply { tab = Tab.Convert }) } }
+    @Test fun convertWorking() { ready(); app.studio._state.value = source(.58f); shot("convert_working") { Root(app, Nav().apply { tab = Tab.Convert }) } }
+    @Test fun calls() { ready(); shot("calls") { Root(app, Nav().apply { tab = Tab.Calls }) } }
+    @Test fun tune() { ready(); shot("tune") { Root(app, Nav().apply { tuning = true }) } }
+    @Test fun clone() { ready(); shot("clone") { Root(app, Nav().apply { cloning = true }) } }
+    @Test fun cloneDone() { ready(); val y = audio("Atlas"); app.clone._step.value = CloneJob.Step.Done(Learned(FloatArray(EMBEDDING) { 1f }, 72, 1260, 31f, .82f, true), "My voice", Preview(y, Sonagram.of(y))); shot("clone_done") { Root(app, Nav().apply { cloning = true }) } }
+    @Test fun aboutPage() { ready(); shot("about") { Root(app, Nav().apply { about = true }) } }
+    /** Largest text size on a small phone: nothing may be cut off that the user needs. */
+    @Test fun bigText() { ready(); RuntimeEnvironment.setQualifiers("w320dp-h640dp"); RuntimeEnvironment.setFontScale(1.5f); shot("big_text") { Root(app, Nav()) } }
+}
