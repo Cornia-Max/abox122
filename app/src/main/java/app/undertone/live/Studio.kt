@@ -97,7 +97,7 @@ class Studio(private val app: App) {
                     src.videoType != null && box == null -> "Android can't rebuild this kind of video, so you got the sound on its own."
                     else -> null
                 }) }
-            } finally { sound.delete(); if (!kept) out.delete() }
+            } finally { sound.delete(); if (kept) pcm.delete() else out.delete() }
         }
     }
     private fun CoroutineScope.speak(v: Voice, src: Source, w: SoundWriter, progress: (Float) -> Unit) {

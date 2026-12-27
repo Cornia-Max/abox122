@@ -22,6 +22,15 @@ sound and video files, and in calls opened inside the app. Everything runs on th
 - Converting a file replaces the whole soundtrack, so music and background sound are lost.
 - The first clone downloads 387 MB. Clips that sound like a child's voice are refused.
 
+## What has been tested
+
+- On an Android 13 emulator, with the release build: the main screens, live mode, picking a video, converting it and
+  getting the same video back. The test suite also reads MP3, M4A, WAV, OGG, FLAC, MP4, WebM, MKV and MOV files there.
+- On a desktop, with the app's own code: the voice engine, cloning from a messy ten-minute recording, the cloning
+  download, and the call microphone through a real WebRTC connection.
+- Not yet: a physical phone, a clone finished on Android (the emulator was too slow to complete one), calls inside
+  Android's own web view (the emulator's is broken), or a signed-in Discord call.
+
 ## Building
 
 Needs JDK 17 or newer and the Android SDK (platform 36). The voice models aren't in git: the build downloads them from a
@@ -32,6 +41,7 @@ fixed revision and checks their SHA-256.
     ./gradlew testDebugUnitTest             # voice engine
     ./gradlew connectedDebugAndroidTest     # file formats and video, on a phone or emulator
 
+    # Optional checks, switched on by naming a folder. UNDERTONE_CLONE and UNDERTONE_DOWNLOAD are explained in CloneTest.kt.
     UNDERTONE_SCREENS=/some/folder ./gradlew testDebugUnitTest --tests '*ScreensTest*' -Proborazzi.test.record=true
 
 ## Where things are
