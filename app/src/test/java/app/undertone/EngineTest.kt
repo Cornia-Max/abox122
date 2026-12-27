@@ -44,6 +44,9 @@ class EngineTest {
         assertEquals(200f, medianPitch(q.peek(q.size))!!, 4f)
         val high = Resampler(48_000, 16_000).push(FloatArray(48_000) { sin(2 * PI * 11_000 * it / 48_000).toFloat() })
         assertTrue("alias ${rms(high)}", rms(high) < .01f)
+        // Going up must keep every original sample in place, or converted videos would drift.
+        val x = tone(200.0, 16_000, 16_000); val y = Resampler(16_000, 48_000).run { push(x.copyOf(7000)) + push(x.copyOfRange(7000, 16_000)) }
+        assertTrue(y.size > 47_800); for (i in 100 until 15_900) assertEquals(x[i], y[i * 3], .01f)
     }
 
     @Test fun gateMutesSilenceButKeepsOnsets() {

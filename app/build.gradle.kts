@@ -57,7 +57,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            ndk { abiFilters += "arm64-v8a" }
+            ndk { abiFilters += providers.gradleProperty("abi").getOrElse("arm64-v8a") } // -Pabi=x86_64 to try the release build on an emulator
             if (rootProject.file("undertone.keystore").exists()) signingConfig = signingConfigs.getByName("release")
         }
     }

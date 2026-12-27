@@ -103,35 +103,46 @@ fun decode(context: Context, uri: Uri, out: File, maxSeconds: Int, progress: (Fl
 /** Reads a plain 16-bit mono WAV that ships with the app. */
 fun readWav(s: InputStream): FloatArray = s.use { fromPcm16(it.readBytes().let { b -> b.copyOfRange(44, b.size) }) }
 
-/** Streams converted speech into a file: AAC in MP4, which every chat app accepts, or Opus in WebM to go with WebM video. */
-class SoundWriter(file: File, private val webm: Boolean = false) : AutoCloseable {
-    private val codec = MediaCodec.createEncoderByType(if (webm) MediaFormat.MIMETYPE_AUDIO_OPUS else MediaFormat.MIMETYPE_AUDIO_AAC)
+/**
+ * Streams converted speech into a file: AAC in MP4, which every chat app accepts, or Opus in WebM to go with WebM video.
+ * AAC encoders put two frames of run-in before the first sound. Those are dropped and the clock moved back, so speech
+ * stays on the speaker's lips; at 48 kHz any difference between phones' encoders is too short to notice.
+ */
+class SoundWriter(file: File, webm: Boolean = false) : AutoCloseable {
+    private val type = if (webm) MediaFormat.MIMETYPE_AUDIO_OPUS else MediaFormat.MIMETYPE_AUDIO_AAC
+    private val codec = MediaCodec.createEncoderByType(type)
     private val muxer = MediaMuxer(file.path, if (webm) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    private val info = MediaCodec.BufferInfo(); private var track = -1; private var samples = 0L
+    private val up = Resampler(SAMPLE_RATE, RATE); private val runIn = if (webm) 0 else 2
+    private val info = MediaCodec.BufferInfo(); private var track = -1; private var samples = 0L; private var frames = 0L; private var ended = false
     init {
-        codec.configure(MediaFormat.createAudioFormat(if (webm) MediaFormat.MIMETYPE_AUDIO_OPUS else MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE, 1).apply {
-            setInteger(MediaFormat.KEY_BIT_RATE, 64_000); if (!webm) setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC); setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384)
+        codec.configure(MediaFormat.createAudioFormat(type, RATE, 1).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, 96_000); if (!webm) setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC); setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384)
         }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
     }
-    fun write(x: FloatArray) { val b = toPcm16(x); var at = 0; while (at < b.size) { val n = minOf(8192, b.size - at); feed(b, at, n, 0); at += n } }
+    fun write(x: FloatArray) { val b = toPcm16(up.push(x)); var at = 0; while (at < b.size) { val n = minOf(8192, b.size - at); feed(b, at, n, 0); at += n } }
     private fun feed(b: ByteArray, at: Int, n: Int, flags: Int) {
         while (true) {
             val i = codec.dequeueInputBuffer(10_000)
-            if (i >= 0) { codec.getInputBuffer(i)!!.apply { clear(); put(b, at, n) }; codec.queueInputBuffer(i, 0, n, samples * 1_000_000 / SAMPLE_RATE, flags); samples += n / 2; drain(false); return }
+            if (i >= 0) { codec.getInputBuffer(i)!!.apply { clear(); put(b, at, n) }; codec.queueInputBuffer(i, 0, n, samples * 1_000_000 / RATE, flags); samples += n / 2; drain(false); return }
             drain(false)
         }
     }
     private fun drain(all: Boolean) {
-        while (true) {
+        while (!ended) {
             val o = codec.dequeueOutputBuffer(info, if (all) 10_000 else 0)
             if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { track = muxer.addTrack(codec.outputFormat); muxer.start() }
             else if (o >= 0) {
-                if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) muxer.writeSampleData(track, codec.getOutputBuffer(o)!!, info)
+                if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && frames++ >= runIn) {
+                    if (runIn > 0) info.presentationTimeUs = (frames - 1 - runIn) * AAC_FRAME * 1_000_000 / RATE
+                    muxer.writeSampleData(track, codec.getOutputBuffer(o)!!, info)
+                }
                 codec.releaseOutputBuffer(o, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) ended = true // may arrive during a quick drain
             } else if (!all) return
         }
     }
-    override fun close() { try { if (samples == 0L) write(FloatArray(1024)); feed(ByteArray(0), 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); drain(true); muxer.stop() } finally { codec.release(); muxer.release() } }
+    /** A little silence pushes the last words through the encoder. */
+    override fun close() { try { write(FloatArray(SAMPLE_RATE / 12)); feed(ByteArray(0), 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); drain(true); muxer.stop() } finally { codec.release(); muxer.release() } }
+    private companion object { const val RATE = 48_000; const val AAC_FRAME = 1024L }
 }

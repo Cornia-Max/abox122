@@ -62,6 +62,8 @@ class Stretch(val start: Int, val snr: Float, val score: Float, val pitch: Float
 
 object VoiceCloner {
     const val WINDOW = 8 * SAMPLE_RATE
+    private const val PARTS = 20
+    private const val BEST = 10
 
     /** Rates every 8 s of the recording for speech, noise and clipping. Runs in one pass over the file. */
     fun rate(pcm: PcmFile, progress: (Float) -> Unit): List<Stretch> {
@@ -89,20 +91,21 @@ object VoiceCloner {
         stage("Finding the cleanest speech", 0f)
         val good = rate(pcm) { stage("Finding the cleanest speech", it) }
         if (good.isEmpty()) throw CloneException("No clear speech found. Use a recording with one person talking and no music.")
-        val best = good.sortedByDescending { it.score }.take(10).sortedBy { it.start }
-        val audio = best.map { pcm.read(it.start, WINDOW).also(::level) }
+        // Sample the whole recording evenly, taking the cleanest moment of each part. Picking only the cleanest overall
+        // would learn whoever had the best microphone instead of whoever the recording is about.
+        val parts = minOf(PARTS, good.size)
+        val tried = (0 until parts).map { k -> good.subList(k * good.size / parts, (k + 1) * good.size / parts).maxBy { it.score } }
+        val prints = SpeakerEncoder(encoder, threads).use { e -> tried.mapIndexed { i, w -> stage("Learning the voice", i / tried.size.toFloat()); e.embed(pcm.read(w.start, WINDOW).also(::level)) } }
+        // Everyone who speaks forms a group of similar prints. The biggest group is the person who talks the most.
+        val person = prints.indices.map { i -> prints.indices.filter { j -> cosine(prints[i], prints[j]) > SAME_SPEAKER } }.maxWith(compareBy({ it.size }, { g -> g.sumOf { tried[it].score.toDouble() } }))
+        if (prints.size >= 4 && person.size < 2) throw CloneException("The voice keeps changing in this recording. Use one with a single person talking.")
+        val group = person.sortedByDescending { tried[it].score }.take(BEST); val kept = group.map { prints[it] }
 
-        val pitch = audio.mapNotNull(::medianPitch).sorted()
+        val pitch = group.mapNotNull { medianPitch(pcm.read(tried[it].start, WINDOW)) }.sorted()
         if (pitch.isNotEmpty() && pitch[pitch.size / 2] > ADULT_PITCH) throw CloneException("This sounds like a child's voice. Undertone only clones adult voices.")
-
-        val prints = SpeakerEncoder(encoder, threads).use { e -> audio.mapIndexed { i, x -> stage("Learning the voice", i / audio.size.toFloat()); e.embed(x) } }
-        // Several people in the recording? Keep the group that agrees with itself the most.
-        val group = prints.indices.map { i -> prints.indices.filter { j -> cosine(prints[i], prints[j]) > SAME_SPEAKER } }.maxBy { it.size }
-        val kept = group.map { prints[it] }
-        if (prints.size >= 4 && kept.size < 2) throw CloneException("The voice keeps changing in this recording. Use one with a single person talking.")
         val mean = FloatArray(EMBEDDING) { d -> kept.sumOf { it[d].toDouble() }.toFloat() / kept.size }
         stage("Learning the voice", 1f)
-        return Learned(mean, group.sumOf { audio[it].size } / SAMPLE_RATE, pcm.seconds, group.map { best[it].snr }.average().toFloat(), kept.map { cosine(it, mean) }.average().toFloat(), kept.size < prints.size)
+        return Learned(mean, group.sumOf { minOf(WINDOW, pcm.samples - tried[it].start) } / SAMPLE_RATE, pcm.seconds, group.map { tried[it].snr }.average().toFloat(), kept.map { cosine(it, mean) }.average().toFloat(), person.size < prints.size)
     }
     private fun level(x: FloatArray) { val r = rms(x); if (r > 1e-4f) { val g = (.08f / r).coerceIn(.2f, 12f); for (i in x.indices) x[i] = (x[i] * g).coerceIn(-1f, 1f) } }
     /** Windows from one person score 0.66 or more against each other, different people 0.37 or less (LibriSpeech dev-clean). */

@@ -25,8 +25,8 @@ import kotlinx.coroutines.launch
 
 /** Hosts a call page and feeds it the live voice through assets/calls/mic.js. */
 @SuppressLint("SetJavaScriptEnabled")
-class CallView(private val app: App, val site: CallSite, web: WebView) {
-    @Volatile private var page: JavaScriptReplyProxy? = null
+class CallView(private val app: App, val site: CallSite, web: WebView, private val onCrash: () -> Unit = {}) {
+    @Volatile private var page: JavaScriptReplyProxy? = null; private var crashed = false
     val web = web.apply {
         settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true; mediaPlaybackRequiresUserGesture = false
@@ -35,7 +35,7 @@ class CallView(private val app: App, val site: CallSite, web: WebView) {
             // Phone browsers are sent to the app store by Discord; its web client only opens for desktop browsers.
             if (site != CallSite.Test) userAgentString = userAgentString.replace(Regex("\\(Linux;[^)]*\\)"), "(X11; Linux x86_64)").replace(Regex(" Version/[0-9.]+"), "").replace(" Mobile", "")
         }
-        val assets = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context)).build()
+        val assets = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context)).addPathHandler("/res/", WebViewAssetLoader.ResourcesPathHandler(context)).build()
         webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = if (site == CallSite.Test) assets.shouldInterceptRequest(r.url) else null
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -43,6 +43,8 @@ class CallView(private val app: App, val site: CallSite, web: WebView) {
                 if (r.hasGesture() && r.url.scheme in listOf("https", "http")) runCatching { v.context.startActivity(Intent(Intent.ACTION_VIEW, r.url)) }
                 return true
             }
+            /** The page runs in its own process. Unless this says it coped, Android ends the whole app along with it. */
+            override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { crashed = true; app.live.callSink = null; page = null; onCrash(); return true }
         }
         webChromeClient = object : WebChromeClient() { override fun onPermissionRequest(r: PermissionRequest) = r.deny() }
     }
@@ -59,22 +61,28 @@ class CallView(private val app: App, val site: CallSite, web: WebView) {
         web.loadUrl(site.url)
     }
     private fun send(b: ByteArray) { runCatching { page?.let { if (binary) it.postMessage(b) else it.postMessage(android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)) } } }
-    fun close() { app.live.callSink = null; page = null; web.stopLoading(); web.loadUrl("about:blank"); web.destroy() }
+    fun close() { app.live.callSink = null; page = null; if (!crashed) { web.stopLoading(); web.loadUrl("about:blank") }; web.destroy() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun CallScreen(app: App, site: CallSite, close: () -> Unit) {
     val context = LocalContext.current; val c = MaterialTheme.colorScheme
     val live by app.live.state.collectAsStateWithLifecycle(); val voice = app.voices[live.voiceId]
-    val call = remember { runCatching { CallView(app, site, WebView(context)).also { it.open() } }.getOrNull() }
+    var attempt by remember { mutableIntStateOf(0) }; var stopped by remember(attempt) { mutableStateOf(false) }
+    val call = remember(attempt) { runCatching { CallView(app, site, WebView(context)) { stopped = true }.also { it.open() } }.getOrNull() }
     var sheet by remember { mutableStateOf(false) }; var leaving by remember { mutableStateOf(false) }; val scope = rememberCoroutineScope()
     val startedHere = remember { live.phase == Live.Phase.Off }
     LaunchedEffect(Unit) { app.live.start() }
-    DisposableEffect(Unit) { onDispose { call?.close(); if (startedHere) app.live.stop() } }
-    BackHandler { if (call?.web?.canGoBack() == true && site != CallSite.Test) call.web.goBack() else leaving = true }
+    DisposableEffect(call) { onDispose { call?.close() } }
+    DisposableEffect(Unit) { onDispose { if (startedHere) app.live.stop() } }
+    BackHandler { if (!stopped && call?.web?.canGoBack() == true && site != CallSite.Test) call.web.goBack() else leaving = true }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (call == null || !call.supported) Box(Modifier.weight(1f), Alignment.Center) { Problem("Update Android System WebView in the Play Store, then try again. The version on this phone can't use your new voice in calls.") }
-        else AndroidView({ call.web }, Modifier.weight(1f).fillMaxWidth())
+        else if (stopped) Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+            Problem("${site.name} stopped working, so you've dropped out. Your voice is still ready.")
+            Keys { Key("Open it again", { attempt++ }, Modifier.weight(1f), tone = Tone.Ink) }
+        }
+        else key(call) { AndroidView({ call.web }, Modifier.weight(1f).fillMaxWidth()) }
         live.note?.let { Problem(it, Modifier.padding(vertical = 10.dp)) }
         val off = live.phase == Live.Phase.Off
         Keys(Modifier.background(c.background).padding(vertical = 10.dp)) {
