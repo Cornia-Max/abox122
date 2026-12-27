@@ -101,13 +101,18 @@ class Studio(private val app: App) {
         }
     }
     private fun CoroutineScope.speak(v: Voice, src: Source, w: SoundWriter, progress: (Float) -> Unit) {
-        val f = PcmFile(pcm); val c = app.engine.chain(v, 3); val s = Sonagram(); var at = 0; var made = 0; var column = 0
+        val f = PcmFile(pcm); val c = app.engine.chain(v, 3); val s = Sonagram(); var at = 0; var made = 0; var column = 0; var recent = FloatArray(0)
         while (made < f.samples) {
             ensureActive()
             val y = c.push(f.read(minOf(at, f.samples), CHUNK).copyOf(CHUNK)); at += CHUNK
             val n = minOf(f.samples - made, y.size); if (n == 0) continue
             w.write(y.copyOf(n))
-            while (column < WIDTH) { val p = (column * f.samples.toLong() / WIDTH).toInt(); if (p >= made + n) break; s.column(y, (p - made).coerceAtMost((n - Sonagram.WINDOW).coerceAtLeast(0)), src.after, column); column++ }
+            // Each column of the picture needs a whole window of sound, which may straddle two chunks.
+            recent = recent.copyOfRange((recent.size - Sonagram.WINDOW).coerceAtLeast(0), recent.size) + y.copyOf(n); val end = made + n; val base = end - recent.size
+            while (column < WIDTH) {
+                val p = (column * f.samples.toLong() / WIDTH).toInt(); if (p + Sonagram.WINDOW > end && end < f.samples) break
+                s.column(recent, (p - base).coerceIn(0, (recent.size - Sonagram.WINDOW).coerceAtLeast(0)), src.after, column); column++
+            }
             made += n; progress(made / f.samples.toFloat())
         }
     }

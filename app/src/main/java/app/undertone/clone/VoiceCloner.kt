@@ -3,7 +3,6 @@ package app.undertone.clone
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import android.content.Context
 import app.undertone.data.cosine
 import app.undertone.engine.EMBEDDING
 import app.undertone.engine.SAMPLE_RATE
@@ -20,8 +19,8 @@ import kotlin.math.log10
 import kotlin.math.max
 
 /** The speaker encoder is only needed to learn a new voice, so it is fetched once, on request, and checked. */
-class EncoderFile(context: Context) {
-    val file = File(context.filesDir, "encoder/speaker.int8.onnx")
+class EncoderFile(dir: File) {
+    val file = File(dir, "encoder/speaker.int8.onnx")
     val ready get() = file.length() == BYTES
     fun download(progress: (Float) -> Unit, cancelled: () -> Boolean) {
         if (ready) return
@@ -38,13 +37,17 @@ class EncoderFile(context: Context) {
             if (code != 416) java.io.FileOutputStream(part, code == 206).use { o ->
                 c.inputStream.use { i -> val b = ByteArray(1 shl 16); while (true) { if (cancelled()) return; val n = i.read(b); if (n < 0) break; o.write(b, 0, n); progress(part.length() / BYTES.toFloat()) } }
             }
-        } finally { c.disconnect() }
+        } catch (e: java.net.UnknownHostException) { throw IOException("No internet connection. Cloning needs it once, for this download.") }
+        catch (e: java.net.SocketException) { throw IOException(DROPPED) } catch (e: java.net.SocketTimeoutException) { throw IOException(DROPPED) } catch (e: java.net.ProtocolException) { throw IOException(DROPPED) }
+        finally { c.disconnect() }
+        if (part.length() < BYTES) throw IOException(DROPPED)
         val d = MessageDigest.getInstance("SHA-256"); part.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; d.update(b, 0, n) } }
         if (d.digest().joinToString("") { "%02x".format(it) } != SHA) { part.delete(); throw IOException("The download was damaged. Try again.") }
         part.renameTo(file)
     }
     companion object {
         const val BYTES = 387_106_790L
+        private const val DROPPED = "The connection dropped. Try again and the download carries on from where it stopped."
         private const val SHA = "ccd31b45eb2162937b94921d6e64fdd2cf5bf77193ad6f738e85f06a914a95ca"
         private const val LINK = "https://huggingface.co/kiarina/MeanVC2-ONNX/resolve/2db97430c6e315a819daa30e255e14615205a3d1/speaker/speaker.int8.onnx"
     }

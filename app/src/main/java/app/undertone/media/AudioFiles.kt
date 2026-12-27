@@ -38,7 +38,7 @@ class MediaInfo(val seconds: Int, val videoType: String?)
 private inline fun <T> extractor(context: Context, uri: Uri, use: (MediaExtractor) -> T): T {
     val ex = MediaExtractor()
     try {
-        try { ex.setDataSource(context, uri, null) } catch (e: Exception) { throw IOException("This phone can't open that file. It may be damaged, protected, or not a sound or video file.") }
+        try { ex.setDataSource(context, uri, null) } catch (e: SecurityException) { throw IOException("The other app didn't let Undertone read that file. Save it to your phone, then use Choose a file.") } catch (e: Exception) { throw IOException("This phone can't open that file. It may be damaged, protected, or not a sound or video file.") }
         return use(ex)
     } finally { ex.release() }
 }

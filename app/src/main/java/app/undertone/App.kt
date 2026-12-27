@@ -22,7 +22,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         voices = VoiceStore(this); clips = ClipStore(this); settings = Settings(this)
-        engine = Engine(this, settings); live = Live(this); studio = Studio(this); clone = CloneJob(this, EncoderFile(this)); previews = Previews(this)
+        engine = Engine(this, settings); live = Live(this); studio = Studio(this); clone = CloneJob(this, EncoderFile(filesDir)); previews = Previews(this)
         scope.launch(Dispatchers.IO) { clips.refresh() }
     }
 }

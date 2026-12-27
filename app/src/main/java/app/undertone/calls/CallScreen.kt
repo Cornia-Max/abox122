@@ -76,12 +76,9 @@ class CallView(private val app: App, val site: CallSite, web: WebView, private v
     DisposableEffect(call) { onDispose { call?.close() } }
     DisposableEffect(Unit) { onDispose { if (startedHere) app.live.stop() } }
     BackHandler { if (!stopped && call?.web?.canGoBack() == true && site != CallSite.Test) call.web.goBack() else leaving = true }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().background(c.background).safeDrawingPadding()) {
         if (call == null || !call.supported) Box(Modifier.weight(1f), Alignment.Center) { Problem("Update Android System WebView in the Play Store, then try again. The version on this phone can't use your new voice in calls.") }
-        else if (stopped) Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
-            Problem("${site.name} stopped working, so you've dropped out. Your voice is still ready.")
-            Keys { Key("Open it again", { attempt++ }, Modifier.weight(1f), tone = Tone.Ink) }
-        }
+        else if (stopped) CallStopped(site, Modifier.weight(1f)) { attempt++ }
         else key(call) { AndroidView({ call.web }, Modifier.weight(1f).fillMaxWidth()) }
         live.note?.let { Problem(it, Modifier.padding(vertical = 10.dp)) }
         val off = live.phase == Live.Phase.Off
@@ -97,4 +94,9 @@ class CallView(private val app: App, val site: CallSite, web: WebView, private v
     }
     if (leaving) AlertDialog({ leaving = false }, containerColor = c.surfaceContainer, confirmButton = { TextButton({ leaving = false; close() }) { Text("Leave", color = c.onErrorContainer) } }, dismissButton = { TextButton({ leaving = false }) { Text("Stay") } },
         title = { Text("Leave ${site.name}?", style = MaterialTheme.typography.headlineSmall) }, text = { Text("This ends any call in progress.") })
+}
+
+@Composable fun CallStopped(site: CallSite, modifier: Modifier = Modifier, again: () -> Unit) = Column(modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+    Problem("${site.name} stopped working, so you've dropped out. Your voice is still ready.")
+    Keys { Key("Open it again", again, Modifier.weight(1f), tone = Tone.Ink) }
 }
