@@ -109,7 +109,7 @@ class CloneJob(private val app: App, private val encoder: ModelFile, private val
                     }
                     val report = { s: Stage, f: Float -> context.ensureActive(); tell(s, f) }; val threads = app.settings.threads.coerceAtLeast(2); val whole = PcmFile(pcm); VoiceCloner.check(whole)
                     if (d.music == null || d.music == true && PcmFile(clean).samples < whole.samples) {
-                        separator.download(online, stopped) { tell(Stage.Separating, 0f, it) }; ensureActive()
+                        separator.download(online, stopped) { tell(Stage.Separating, 0f, it) }; report(Stage.Separating, 0f)
                         Separator(separator.file, threads).use { s ->
                             if (d.music == null) { prints.delete(); d = d.copy(music = s.hasMusic(whole) { report(Stage.Separating, it * .1f) }); store(d) }
                             if (d.music == true) s.clean(whole, clean) { report(Stage.Separating, .1f + .9f * it) }

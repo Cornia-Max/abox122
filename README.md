@@ -52,6 +52,7 @@ make another app voice-ready.
   that emulator's microphone is silent, so only on a desktop has real speech gone through the link.
   In 1.2, a clone that was closed partway: it came back with everything it had, then finished its download with the screen
   off, the phone in deep sleep and the connection cut every 25 MB.
+  In 1.3, taking the music out of twelve seconds of a song (from 2 dB of voice over music to 16).
   Converting a video from start to finish, live mode (in 1.0), and reading MP3, M4A, WAV, OGG, FLAC, MP4, WebM, MKV and MOV.
 - On a desktop, with the app's own code: the voice engine, cloning from a messy ten-minute recording and from a
   high voice, taking the music out of two songs (11 to 13 dB cleaner), the cloning download with dropped, damaged and
