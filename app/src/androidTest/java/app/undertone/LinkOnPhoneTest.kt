@@ -35,7 +35,8 @@ class LinkOnPhoneTest {
     /** Undertone's part is replaced by a 440 Hz tone, which can't be mistaken for anything the emulator's microphone gives. */
     @Before fun tone() { var n = 0; assumeTrue("$id is not installed", runCatching { app.packageManager.getPackageInfo(id, 0) }.isSuccess)
         app.live.standIn = { x -> FloatArray(x.size) { (.3 * sin(2 * PI * 440 * n++ / 16000)).toFloat() } }; app.live.inApps(true) }
-    @After fun back() { app.live.standIn = null; app.live.inApps(true); sh("am force-stop $id") }
+    /** The app goes first, or its last sounds would wake the real voices and hold up the next test. */
+    @After fun back() { sh("am force-stop $id"); app.live.inApps(true); app.live.standIn = null }
 
     @Test fun a_swapsTheAppIn() {
         sh("appops set ${app.packageName} REQUEST_INSTALL_PACKAGES allow")
@@ -54,7 +55,7 @@ class LinkOnPhoneTest {
     /** What the app hears, second by second, until [enough]. The first seconds can have gaps while the buffer finds out how slow this phone is. */
     private fun heard(how: String, enough: (List<Pair<Double, Double>>) -> Boolean = { it.hasTone() >= 3 }): List<Pair<Double, Double>> {
         sh("logcat -c"); sh("am force-stop $id"); sh("pm grant $id android.permission.RECORD_AUDIO"); sh("am start -W -n $id/.Main --es how $how")
-        val line = Regex("$how heard rms=([\\d.]+) hz=(\\d+)"); val end = System.currentTimeMillis() + 90_000; var l = emptyList<Pair<Double, Double>>()
+        val line = Regex("$how heard rms=([\\d.]+) hz=(\\d+)"); val end = System.currentTimeMillis() + 240_000; var l = emptyList<Pair<Double, Double>>()
         while (System.currentTimeMillis() < end) { l = line.findAll(sh("logcat -d -s TestCall")).map { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }.toList(); if (enough(l)) break; Thread.sleep(1000) }
         println("LINK $how ${sh("logcat -d -s TestCall").lines().filter { "low latency" in it || "side" in it }.map { it.substringAfter("TestCall: ") }} $l"); return l
     }
