@@ -1,4 +1,4 @@
 <resources>
-    <color name="signal">#CF2F14</color><color name="ground">#D3D9D0</color>
+    <color name="icon">#FF86A8</color><color name="ground">#FFFFFF</color>
     <style name="Theme.Undertone" parent="android:Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/ground</item><item name="android:statusBarColor">@android:color/transparent</item><item name="android:navigationBarColor">@android:color/transparent</item></style>
 </resources>

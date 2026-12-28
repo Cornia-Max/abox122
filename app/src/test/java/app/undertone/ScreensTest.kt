@@ -1,6 +1,8 @@
 package app.undertone
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.activity.ComponentActivity
@@ -11,6 +13,7 @@ import app.undertone.clone.CloneJob
 import app.undertone.clone.Learned
 import app.undertone.data.*
 import app.undertone.engine.*
+import app.undertone.link.Links
 import app.undertone.live.*
 import app.undertone.media.readWav
 import app.undertone.ui.*
@@ -47,7 +50,7 @@ class ScreensTest {
     }
     private fun audio(name: String) = readWav(app.assets.open("previews/$name.wav"))
     private fun liveScope() { val s = app.live.scope; s.clear(); val y = audio("Juno"); val late = 4800
-        for (at in 0 until 76_800 step CHUNK) s.push(FloatArray(CHUNK) { sample.getOrElse(at + it) { 0f } }, FloatArray(CHUNK) { y.getOrElse(at + it - late) { 0f } }) }
+        for (at in 0 until 71_680 step CHUNK) s.push(FloatArray(CHUNK) { sample.getOrElse(at + it) { 0f } }, FloatArray(CHUNK) { y.getOrElse(at + it - late) { 0f } }) }
     private fun source(done: Float?) = Studio.Source("birthday-speech", 42, null, "video/avc", null, Sonagram.overview(sample.size, Studio.WIDTH) { p, n -> sample.copyOfRange(p, minOf(sample.size, p + n)) },
         ByteArray(Studio.WIDTH * Sonagram.ROWS).also { val y = audio("Juno"); Sonagram.overview(y.size, Studio.WIDTH) { p, n -> y.copyOfRange(p, minOf(y.size, p + n)) }.data.copyInto(it) }).let { Studio.State(source = it, converting = done) }
     private val juno get() = Live.State(voiceId = "preset:Juno")
@@ -61,7 +64,16 @@ class ScreensTest {
     @Test fun convertEmpty() { ready(); shot("convert_empty") { Root(app, Nav().apply { tab = Tab.Convert }) } }
     @Test fun convertReady() { ready(); app.studio._state.value = source(null); shot("convert_ready") { Root(app, Nav().apply { tab = Tab.Convert }) } }
     @Test fun convertWorking() { ready(); app.studio._state.value = source(.58f); shot("convert_working") { Root(app, Nav().apply { tab = Tab.Convert }) } }
-    @Test fun calls() { ready(); shot("calls") { Root(app, Nav().apply { tab = Tab.Calls }) } }
+    private fun apps() = listOf(Links.Entry("com.discord", "Discord", Links.Stage.Ready), Links.Entry("org.telegram.messenger", "Telegram", Links.Stage.Making, .6f), Links.Entry("com.whatsapp", "WhatsApp", Links.Stage.Original), Links.Entry("com.snapchat.android", "Snapchat", Links.Stage.Original))
+    @Test fun apps_() { ready(); app.links.show(apps()); shot("apps") { Root(app, Nav().apply { tab = Tab.Apps }) } }
+    @Test fun appsFirst() { ready(); app.links.show(apps().map { it.copy(stage = Links.Stage.Original) }); shot("apps_first") { Root(app, Nav().apply { tab = Tab.Apps }) } }
+    @Test fun appPage() { ready(); shot("app_page") { AppPage(app, apps()[0].copy(stage = Links.Stage.Original), app.voices[null]) {} } }
+    @Test fun appPageReady() { ready(); shot("app_page_ready") { AppPage(app, apps()[0], app.voices[null]) {} } }
+    @Test fun liveInApp() { ready(); liveScope(); app.live._state.value = Live.State(phase = Live.Phase.On, voiceId = "preset:Atlas", delayMs = 310, guest = Guest("com.discord", "Discord")); shot("live_in_app") { Root(app, Nav()) } }
+    /** Faces nobody drew by hand: the ones clones and blends get. */
+    @Test fun facesMade() { ready(); val v = app.voices.voices.value; val made = List(15) { Voice("clone-$it", "V", "", Kind.Cloned, v[0].embedding) } + List(9) { n -> Voice("b$n", "B", "", Kind.Blended, v[0].embedding, listOf(v[n % 8].id, v[(n * 3 + 1) % 8].id), .3f + n * .05f) }
+        shot("faces_made") { androidx.compose.foundation.layout.FlowRow { for (x in made) Face(lookOf(x), androidx.compose.ui.Modifier.size(130.dp, 100.dp), { Pose(if (x.kind == Kind.Cloned) .7f else 0f) }) } } }
+    @Test fun faces() { ready(); shot("faces") { androidx.compose.foundation.layout.FlowRow { for (v in app.voices.voices.value) for (p in listOf(Pose(), Pose(.8f, .7f, 1f, .8f), Asleep)) Face(lookOf(v), androidx.compose.ui.Modifier.size(130.dp, 88.dp), { p }) } } }
     @Test fun callStopped() { ready(); shot("call_stopped") { CallStopped(CallSite.Test) {} } }
     @Test fun tune() { ready(); shot("tune") { Root(app, Nav().apply { tuning = true }) } }
     @Test fun clone() { ready(); shot("clone") { Root(app, Nav().apply { cloning = true }) } }

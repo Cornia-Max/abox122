@@ -14,31 +14,32 @@ import androidx.compose.ui.unit.sp
 import app.undertone.R
 
 /*
- * An instrument panel. The ground is painted metal, `surfaceContainerLowest` is the paper the voice is drawn on,
- * keys sit slightly proud of the panel, and ink does everything else. `error` is the only colour, and it means one
- * thing: the microphone is on.
+ * Black and white, so that the only colour on a screen is a voice. Anywhere a voice is in charge, [VoiceTheme] turns
+ * the ground into that voice's skin. `error` is for trouble and for deleting things.
  */
-private val Day = lightColorScheme(
-    background = Color(0xFFD3D9D0), onBackground = Color(0xFF141916), surface = Color(0xFFD3D9D0), onSurface = Color(0xFF141916), onSurfaceVariant = Color(0xFF47504A),
-    surfaceContainerLowest = Color(0xFFEEF1EA), surfaceContainerLow = Color(0xFFDDE2DA), surfaceContainer = Color(0xFFE2E7DF), surfaceContainerHigh = Color(0xFFE2E7DF), surfaceContainerHighest = Color(0xFFBDC5BB), surfaceVariant = Color(0xFFBDC5BB),
-    primary = Color(0xFF141916), onPrimary = Color(0xFFEEF1EA), primaryContainer = Color(0xFF141916), onPrimaryContainer = Color(0xFFEEF1EA), secondaryContainer = Color(0xFFBDC5BB), onSecondaryContainer = Color(0xFF141916),
-    outline = Color(0xFF6B756E), outlineVariant = Color(0xFFAEB7AD), error = Color(0xFFCF2F14), onError = Color.White, errorContainer = Color(0xFFD3D9D0), onErrorContainer = Color(0xFFB3260F),
-)
-private val Night = darkColorScheme(
-    background = Color(0xFF1B201D), onBackground = Color(0xFFE3E8DF), surface = Color(0xFF1B201D), onSurface = Color(0xFFE3E8DF), onSurfaceVariant = Color(0xFFA3ADA5),
-    surfaceContainerLowest = Color(0xFF101311), surfaceContainerLow = Color(0xFF232925), surfaceContainer = Color(0xFF2A312D), surfaceContainerHigh = Color(0xFF2A312D), surfaceContainerHighest = Color(0xFF3B443E), surfaceVariant = Color(0xFF3B443E),
-    primary = Color(0xFFE3E8DF), onPrimary = Color(0xFF141916), primaryContainer = Color(0xFFE3E8DF), onPrimaryContainer = Color(0xFF141916), secondaryContainer = Color(0xFF3B443E), onSecondaryContainer = Color(0xFFE3E8DF),
-    outline = Color(0xFF7A857D), outlineVariant = Color(0xFF3B443E), error = Color(0xFFCF2F14), onError = Color.White, errorContainer = Color(0xFF1B201D), onErrorContainer = Color(0xFFFF7A5C),
-)
-private val Text = FontFamily(Font(R.font.barlow_400, FontWeight.Normal), Font(R.font.barlow_500, FontWeight.Medium), Font(R.font.barlow_600, FontWeight.SemiBold))
-private val Plate = FontFamily(Font(R.font.barlow_condensed_500, FontWeight.Medium), Font(R.font.barlow_condensed_600, FontWeight.SemiBold))
-private fun plate(size: Int, line: Int, w: FontWeight = FontWeight.SemiBold) = TextStyle(fontFamily = Plate, fontWeight = w, fontSize = size.sp, lineHeight = line.sp)
-private fun text(size: Double, line: Int, w: FontWeight = FontWeight.Normal) = TextStyle(fontFamily = Text, fontWeight = w, fontSize = size.sp, lineHeight = line.sp)
+private fun scheme(dark: Boolean, ground: Color, ink: Color): ColorScheme {
+    fun step(t: Float) = Color(ground.red + (ink.red - ground.red) * t, ground.green + (ink.green - ground.green) * t, ground.blue + (ink.blue - ground.blue) * t)
+    val soft = step(if (dark) .70f else .66f); val trouble = if (dark) Color(0xFFFF8A73) else Color(0xFFC01F0A)
+    return (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        background = ground, onBackground = ink, surface = ground, onSurface = ink, onSurfaceVariant = soft,
+        surfaceContainerLowest = ground, surfaceContainerLow = step(.05f), surfaceContainer = step(if (dark) .15f else .08f), surfaceContainerHigh = step(if (dark) .15f else .08f), surfaceContainerHighest = step(.2f), surfaceVariant = step(.2f),
+        primary = ink, onPrimary = ground, primaryContainer = ink, onPrimaryContainer = ground, secondaryContainer = step(.2f), onSecondaryContainer = ink,
+        outline = step(.5f), outlineVariant = step(.16f), error = trouble, onError = if (dark) Color.Black else Color.White, errorContainer = ground, onErrorContainer = trouble)
+}
+private val Day = scheme(false, Color.White, Color.Black)
+private val Night = scheme(true, Color.Black, Color.White)
 
-@Composable fun UndertoneTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = if (isSystemInDarkTheme()) Night else Day,
-    shapes = Shapes(RoundedCornerShape(4.dp), RoundedCornerShape(4.dp), RoundedCornerShape(5.dp), RoundedCornerShape(6.dp), RoundedCornerShape(6.dp)),
-    typography = Typography(
-        displayLarge = plate(68, 66), headlineLarge = plate(42, 44), headlineSmall = plate(27, 30, FontWeight.Medium), titleLarge = plate(23, 27), titleMedium = text(16.0, 22, FontWeight.SemiBold),
-        bodyLarge = text(16.5, 24), bodyMedium = text(15.0, 21), labelLarge = text(16.0, 20, FontWeight.SemiBold), labelMedium = text(13.5, 17, FontWeight.Medium),
-    ), content = content)
+private val Gabarito = FontFamily(Font(R.font.gabarito_400, FontWeight.Normal), Font(R.font.gabarito_500, FontWeight.Medium), Font(R.font.gabarito_600, FontWeight.SemiBold), Font(R.font.gabarito_700, FontWeight.Bold), Font(R.font.gabarito_800, FontWeight.ExtraBold))
+private fun type(size: Double, line: Int, w: FontWeight, track: Double = 0.0) = TextStyle(fontFamily = Gabarito, fontWeight = w, fontSize = size.sp, lineHeight = line.sp, letterSpacing = (size * track).sp)
+private val Letters = Typography(
+    displayLarge = type(66.0, 64, FontWeight.ExtraBold, -.03), headlineLarge = type(42.0, 44, FontWeight.ExtraBold, -.025), headlineSmall = type(25.0, 28, FontWeight.Bold, -.015), titleLarge = type(20.0, 25, FontWeight.Bold, -.01), titleMedium = type(17.0, 22, FontWeight.SemiBold),
+    bodyLarge = type(17.0, 24, FontWeight.Normal), bodyMedium = type(15.5, 21, FontWeight.Normal), labelLarge = type(17.0, 21, FontWeight.Bold), bodySmall = type(14.0, 18, FontWeight.Normal), labelMedium = type(14.0, 17, FontWeight.SemiBold), labelSmall = type(13.0, 16, FontWeight.Medium),
+)
+private val Corners = Shapes(RoundedCornerShape(10.dp), RoundedCornerShape(14.dp), RoundedCornerShape(18.dp), RoundedCornerShape(26.dp), RoundedCornerShape(32.dp))
+
+@Composable fun UndertoneTheme(content: @Composable () -> Unit) = MaterialTheme(if (isSystemInDarkTheme()) Night else Day, shapes = Corners, typography = Letters, content = content)
+
+/** Everything inside stands on [skin]. Black reads well on all of them, so night and day look the same here. */
+@Composable fun VoiceTheme(skin: Color, content: @Composable () -> Unit) = MaterialTheme(scheme(false, skin, Color.Black).copy(error = Color.Black, onError = skin, onErrorContainer = Color.Black), shapes = Corners, typography = Letters) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides Color.Black, content = content)
+}

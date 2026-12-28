@@ -34,6 +34,29 @@ val fetchModels by tasks.registering {
 }
 tasks.named("preBuild") { dependsOn(fetchModels) }
 
+// The code in src/guest is copied into other apps, so it is compiled on its own and travels as one small dex file.
+abstract class GuestDex @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFiles abstract val classes: ConfigurableFileCollection
+    @get:InputFile abstract val d8: RegularFileProperty
+    @get:InputFile abstract val platform: RegularFileProperty
+    @get:OutputDirectory abstract val out: DirectoryProperty
+    @TaskAction fun run() {
+        val dir = out.get().asFile
+        exec.javaexec { classpath(d8); mainClass.set("com.android.tools.r8.D8"); args("--release", "--min-api", "26", "--lib", platform.get().asFile.path, "--output", dir.path); args(classes.asFileTree.filter { it.extension == "class" }.map { it.path }) }
+        File(dir, "classes.dex").renameTo(File(dir, "guest.dex"))
+    }
+}
+val sdk = androidComponents.sdkComponents.sdkDirectory
+val guestClasses by tasks.registering(JavaCompile::class) {
+    source("src/guest/java"); classpath = files(sdk.map { it.file("platforms/android-36/android.jar") })
+    destinationDirectory = layout.buildDirectory.dir("guest/classes"); sourceCompatibility = "17"; targetCompatibility = "17"
+}
+val guestDex by tasks.registering(GuestDex::class) {
+    classes.from(guestClasses.flatMap { it.destinationDirectory })
+    d8 = sdk.map { it.file("build-tools/36.0.0/lib/d8.jar") }; platform = sdk.map { it.file("platforms/android-36/android.jar") }
+}
+androidComponents { onVariants { it.sources.assets?.addGeneratedSourceDirectory(guestDex, GuestDex::out) } }
+
 android {
     namespace = "app.undertone"
     compileSdk = 36
@@ -41,8 +64,8 @@ android {
         applicationId = "app.undertone.voice"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -78,6 +101,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("com.android.tools.smali:smali-dexlib2:3.0.9") // rewrites the classes that read the microphone
+    implementation("com.android.tools.build:apksig:8.13.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
     testImplementation("org.json:json:20240303")
@@ -90,4 +115,5 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }

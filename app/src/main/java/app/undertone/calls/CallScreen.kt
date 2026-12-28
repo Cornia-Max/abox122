@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,17 +84,18 @@ class CallView(private val app: App, val site: CallSite, web: WebView, private v
         else key(call) { AndroidView({ call.web }, Modifier.weight(1f).fillMaxWidth()) }
         live.note?.let { Problem(it, Modifier.padding(vertical = 10.dp)) }
         val off = live.phase == Live.Phase.Off
-        Keys(Modifier.background(c.background).padding(vertical = 10.dp)) {
-            Key(voice.name, { sheet = true }, Modifier.weight(1.7f), R.drawable.ic_voices)
+        Row(Modifier.background(c.background).padding(start = 12.dp, end = Gutter, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            val pose by rememberLivePose(app.live.scope, live.phase == Live.Phase.On, live.muted, voice.id)
+            Surface({ sheet = true }, Modifier.size(60.dp), shape = androidx.compose.foundation.shape.CircleShape) { Face(lookOf(voice), Modifier.fillMaxSize().semantics { contentDescription = "Speaking as ${voice.name}. Change voice" }, { pose }) }
             if (off) Key("Turn on", app.live::start, Modifier.weight(1.2f)) else Key(if (live.muted) "Muted" else if (live.phase == Live.Phase.Starting) "Starting" else "Mute", { app.live.mute(!live.muted) }, Modifier.weight(1.2f), on = live.muted)
-            Key("Leave", { leaving = true }, Modifier.weight(1f), tone = if (off) Tone.Plain else Tone.Signal)
+            Key("Leave", { leaving = true }, Modifier.weight(1f), tone = if (off) Tone.Plain else Tone.Ink)
         }
     }
     if (sheet) {
         val voices by app.voices.voices.collectAsStateWithLifecycle(); val clips by app.clips.clips.collectAsStateWithLifecycle()
-        VoiceSheet(app, voices, live.voiceId, { sheet = false }, extra = { if (clips.isNotEmpty()) Column { Sub("Play a clip into the call"); Rule(); for (k in clips.take(3)) { Link("${k.title}, ${clock(k.seconds)}", null) { scope.launch { app.studio.pcm(k)?.let(app.live::inject) }; sheet = false }; Rule() } } }) { app.live.choose(it) }
+        VoiceSheet(app, voices, live.voiceId, { sheet = false }, extra = { if (clips.isNotEmpty()) Column { Sub("Play a clip into the call"); for (k in clips.take(3)) { Link("${k.title}, ${clock(k.seconds)}", null) { scope.launch { app.studio.pcm(k)?.let(app.live::inject) }; sheet = false } } } }) { app.live.choose(it) }
     }
-    if (leaving) AlertDialog({ leaving = false }, containerColor = c.surfaceContainer, confirmButton = { TextButton({ leaving = false; close() }) { Text("Leave", color = c.onErrorContainer) } }, dismissButton = { TextButton({ leaving = false }) { Text("Stay") } },
+    if (leaving) AlertDialog({ leaving = false }, containerColor = c.background, confirmButton = { TextButton({ leaving = false; close() }) { Text("Leave", color = c.onErrorContainer) } }, dismissButton = { TextButton({ leaving = false }) { Text("Stay") } },
         title = { Text("Leave ${site.name}?", style = MaterialTheme.typography.headlineSmall) }, text = { Text("This ends any call in progress.") })
 }
 

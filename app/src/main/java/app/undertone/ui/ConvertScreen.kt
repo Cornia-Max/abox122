@@ -9,12 +9,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
@@ -49,19 +52,24 @@ import kotlinx.coroutines.launch
         item {
             val src = s.source
             when {
-                s.recording -> Column { Text(clock(s.seconds), Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.displayLarge); Meter(s.level, Modifier.padding(horizontal = Gutter, vertical = 18.dp), c.error); Keys { Key("Stop recording", app.studio::stopCapture, Modifier.weight(1f), R.drawable.ic_stop, tone = Tone.Signal) } }
+                s.recording -> Column { Text(clock(s.seconds), Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.displayLarge); Meter(s.level, Modifier.padding(horizontal = Gutter, vertical = 18.dp)); Keys { Key("Stop recording", app.studio::stopCapture, Modifier.weight(1f), R.drawable.ic_stop, tone = Tone.Ink) } }
                 s.reading != null -> Column { Words("Reading your file"); Meter(s.reading ?: 0f, Modifier.padding(horizontal = Gutter, vertical = 18.dp)); Keys { Key("Cancel", app.studio::discard, Modifier.weight(1f)) } }
                 src != null -> Loaded(app, s, src, voice) { choosing = true }
                 else -> Column {
-                    Words("Any video or sound file comes back in ${voice.name}'s voice. Videos stay videos.")
+                    val pose by rememberSpeaking(app, voice.id)
+                    Row(Modifier.fillMaxWidth().background(lookOf(voice).skin).height(IntrinsicSize.Min).clickable(onClickLabel = "Choose another voice") { choosing = true }, verticalAlignment = Alignment.CenterVertically) {
+                        Face(lookOf(voice), Modifier.width(150.dp).height(172.dp), { pose })
+                        Text("Give ${voice.name} a video or sound file", Modifier.weight(1f).padding(start = 6.dp, end = Gutter, top = 16.dp, bottom = 16.dp), style = MaterialTheme.typography.headlineSmall, color = androidx.compose.ui.graphics.Color.Black)
+                    }
+                    Spacer(Modifier.height(18.dp)); Words("You get it back in ${voice.name}'s voice. Videos stay videos.")
                     Keys(Modifier.padding(top = 18.dp)) { Key("Choose a file", { pick.launch(arrayOf("*/*")) }, Modifier.weight(1.6f), R.drawable.ic_upload, tone = Tone.Ink); Key("Record", { withMic(app.studio::record) }, Modifier.weight(1f), R.drawable.ic_mic, off) }
                     Text("Best with one person talking. Music and background sound aren't kept.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 }
             }
         }
         s.note?.let { n -> item { Problem(n, Modifier.padding(top = 14.dp), app.studio::clearNote) } }
-        if (clips.isNotEmpty()) { item { Sub("Converted") }; item { Rule() } }
-        items(clips, { it.file.path }) { k -> ClipRow(app, s, k, open == k.file.path, { open = if (open == k.file.path) null else k.file.path }) { watching = k }; Rule() }
+        if (clips.isNotEmpty()) item { Sub("Converted") }
+        items(clips, { it.file.path }) { k -> ClipRow(app, s, k, open == k.file.path, { open = if (open == k.file.path) null else k.file.path }) { watching = k } }
     }
     if (choosing) VoiceSheet(app, voices, voice.id, { choosing = false }) { app.live.choose(it) }
     watching?.let { k -> Player(k) { watching = null } }
@@ -70,13 +78,13 @@ import kotlinx.coroutines.launch
 @Composable private fun Loaded(app: App, s: Studio.State, src: Studio.Source, voice: Voice, choose: () -> Unit) = Column {
     val c = MaterialTheme.colorScheme; val working = s.converting != null
     Row(Modifier.padding(start = Gutter, end = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        src.frame?.let { Image(it.asImageBitmap(), null, Modifier.padding(end = 14.dp).size(56.dp), contentScale = ContentScale.Crop) }
+        src.frame?.let { Image(it.asImageBitmap(), null, Modifier.padding(end = 14.dp).size(56.dp).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop) }
         Column(Modifier.weight(1f)) { Text(src.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${if (src.videoType != null) "Video" else "Sound"}, ${clock(src.seconds)}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
         if (!working) { Playing(app, "source", "the original") { app.studio.playSource() }; IconButton(app.studio::discard) { Icn(R.drawable.ic_close, "Remove this file") } }
     }
-    Overprint(src.before, src.after, s.converting, Modifier.fillMaxWidth().height(148.dp).semantics { contentDescription = "Picture of the clip"; if (working) progressBarRangeInfo = ProgressBarRangeInfo(s.converting ?: 0f, 0f..1f) })
+    Eaten(src.before, s.converting, lookOf(voice), Modifier.fillMaxWidth().height(148.dp).padding(horizontal = Gutter).semantics { contentDescription = "Picture of the clip"; if (working) progressBarRangeInfo = ProgressBarRangeInfo(s.converting ?: 0f, 0f..1f) })
     if (working) {
-        Text("${((s.converting ?: 0f) * 100).toInt()}% now ${voice.name}. Keep the app open.", Modifier.padding(horizontal = Gutter, vertical = 16.dp), style = MaterialTheme.typography.bodyLarge)
+        Text("${((s.converting ?: 0f) * 100).toInt()}% now ${voice.name}. Keep the app open.", Modifier.padding(horizontal = Gutter, vertical = 16.dp), style = MaterialTheme.typography.titleMedium)
         Keys { Key("Cancel", app.studio::discard, Modifier.weight(1f)) }
     } else Keys(Modifier.padding(top = 16.dp)) { Key("Convert to ${voice.name}", { app.studio.convert(voice) }, Modifier.weight(1.7f), tone = Tone.Ink); Key("Change", choose, Modifier.weight(1f)) }
 }
@@ -87,7 +95,7 @@ import kotlinx.coroutines.launch
     Column(Modifier.background(if (open) c.surfaceContainerLow else c.background)) {
         Surface(toggle, Modifier.fillMaxWidth().semantics { stateDescription = if (open) "Expanded" else "Collapsed" }, color = androidx.compose.ui.graphics.Color.Transparent) {
             Row(Modifier.heightIn(min = 76.dp).padding(start = Gutter, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                k.frame?.let { Image(it.asImageBitmap(), null, Modifier.padding(end = 14.dp).size(52.dp), contentScale = ContentScale.Crop) }
+                k.frame?.let { Image(it.asImageBitmap(), null, Modifier.padding(end = 14.dp).size(56.dp).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop) } ?: app.voices.voices.collectAsState().value.firstOrNull { it.name == k.voice }?.let { v -> val pose by rememberSpeaking(app, v.id); Face(lookOf(v), Modifier.padding(end = 14.dp).size(56.dp).clip(CircleShape), { pose }) }
                 Column(Modifier.weight(1f).padding(vertical = 10.dp)) { Text(k.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${k.voice}, ${clock(k.seconds)}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
                 Playing(app, k.file.path, k.title) { if (k.isVideo) { app.studio.stopPlaying(); watch() } else app.studio.play(k) }
             }

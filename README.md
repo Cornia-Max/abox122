@@ -1,22 +1,32 @@
 # abox122: Undertone
 
 An Android voice changer that rebuilds your speech in another voice instead of shifting its pitch. It works live, on
-sound and video files, and in calls opened inside the app. Everything runs on the phone.
+sound and video files, and inside other apps that use the microphone. Everything runs on the phone.
 
-<img src="docs/screens/live_on.png" width="200"> <img src="docs/screens/convert_working.png" width="200"> <img src="docs/screens/voices.png" width="200"> <img src="docs/screens/clone.png" width="200">
+<img src="docs/screens/live_on.png" width="200"> <img src="docs/screens/convert_working.png" width="200"> <img src="docs/screens/voices.png" width="200"> <img src="docs/screens/apps_first.png" width="200">
 
 ## What it does
 
-- **Live.** Your voice comes out as another one about 0.3 seconds later on a phone that keeps up. The chart shows both.
+- **Live.** Your voice comes out as another one about 0.3 seconds later on a phone that keeps up. The
+  face on the screen is the voice: asleep when the microphone is off, and speaking with what other people hear.
 - **Convert.** Pick any sound or video file the phone can play. A video comes back as the same video with the new voice.
 - **Clone.** Learn a voice from a clip of up to an hour. Undertone finds the cleanest moments and leaves out other people.
 - **Blend.** Mix two voices into one that belongs to nobody.
-- **Calls.** Open Discord's website, Jitsi Meet or another calling site inside the app; the site hears the new voice.
+- **Apps.** Make an installed app voice-ready, without root or a computer, and it hears the new voice as its microphone.
+  Undertone lists every app that uses the microphone. [How that works](docs/how-abox-works.md#how-a-voice-ready-copy-works).
+- **Calls in the browser.** Discord's website, Jitsi Meet or another calling site can also open inside Undertone.
 - **Tune.** Keep your own melody and energy, change pitch, and silence the room between words.
 
 ## Limits
 
-- The separate Discord app and ordinary phone calls hear your real voice. Android keeps each app's microphone to itself.
+- A voice-ready app replaces the normal one, so you sign in again and anything stored only on the phone is lost.
+- Many apps, Discord included, forbid changed versions and may close accounts that use one.
+- Notifications, Google sign-in and updates can stop working in a voice-ready app. Banking apps, some games and apps with
+  Google Play's copy protection can't be made voice-ready at all. Voice notes in some apps keep your own voice.
+- In Brazil, Indonesia, Singapore and Thailand, Google has limited installing apps from unregistered makers since
+  30 September 2026, with more countries to follow. That covers Undertone and the copies it makes. Installing them there
+  takes [Google's advanced route](https://developer.android.com/developer-verification/guides) in Developer options.
+- Ordinary phone calls can't be changed. Android handles those itself.
 - Loading Discord's website inside another app isn't something Discord officially supports.
 - Sound is 16 kHz, like a good phone call rather than a studio recording.
 - Converting a file replaces the whole soundtrack, so music and background sound are lost.
@@ -24,12 +34,15 @@ sound and video files, and in calls opened inside the app. Everything runs on th
 
 ## What has been tested
 
-- On an Android 13 emulator, with the release build: the main screens, live mode, picking a video, converting it and
-  getting the same video back. The test suite also reads MP3, M4A, WAV, OGG, FLAC, MP4, WebM, MKV and MOV files there.
+- On an Android 13 emulator: making an app voice-ready and swapping it in through Android's own installer, then a real
+  WebRTC call from that app. Its microphone carried the sound Undertone put there, and the phone's own microphone again
+  once switched off. The same for the other ways of reading `AudioRecord` (16-bit, float, bytes, buffers, stereo).
+  Version 1.0's main screens, live mode and video conversion, and reading MP3, M4A, WAV, OGG, FLAC, MP4, WebM, MKV and MOV.
 - On a desktop, with the app's own code: the voice engine, cloning from a messy ten-minute recording, the cloning
   download, and the call microphone through a real WebRTC connection.
-- Not yet: a physical phone, a clone finished on Android (the emulator was too slow to complete one), calls inside
-  Android's own web view (the emulator's is broken), or a signed-in Discord call.
+- Not yet: a physical phone, the real Discord app or any other app from a store made voice-ready, a clone finished on
+  Android (the emulator was too slow to complete one), calls inside Android's own web view (the emulator's is broken),
+  or a signed-in Discord call.
 
 ## Building
 
@@ -40,6 +53,9 @@ fixed revision and checks their SHA-256.
     ./gradlew assembleRelease               # arm64 phones; signed if undertone.keystore exists
     ./gradlew testDebugUnitTest             # voice engine
     ./gradlew connectedDebugAndroidTest     # file formats and video, on a phone or emulator
+
+    # The link to other apps: build the test calling app, install it, then run LinkOnPhoneTest
+    ./gradlew :testcall:assembleDebug && adb install testcall/build/outputs/apk/debug/testcall-debug.apk
 
     # Optional checks, switched on by naming a folder. UNDERTONE_CLONE and UNDERTONE_DOWNLOAD are explained in CloneTest.kt.
     UNDERTONE_SCREENS=/some/folder ./gradlew testDebugUnitTest --tests '*ScreensTest*' -Proborazzi.test.record=true
@@ -52,7 +68,9 @@ fixed revision and checks their SHA-256.
 | `live/` | Microphone loop, background service, file conversion |
 | `clone/` | Choosing the best moments of a long clip and learning the voice |
 | `media/` | Reading any sound or video file, writing sound, rebuilding videos |
+| `link/` and `src/guest/` | Making apps voice-ready, and the small piece of code that travels inside them |
 | `calls/` and `assets/calls/mic.js` | The call browser and the script that stands in for the microphone |
-| `ui/` | Screens |
+| `ui/` | Screens. `Faces.kt` draws the voices |
+| `testcall/` | A small WebRTC calling app, used only to test the link |
 
 [How the original Abox works](docs/how-abox-works.md) · [Licences](docs/licenses/README.md)

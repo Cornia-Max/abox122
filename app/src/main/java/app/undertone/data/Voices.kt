@@ -15,7 +15,9 @@ import kotlin.math.sqrt
 
 enum class Kind { BuiltIn, Cloned, Blended }
 
-data class Voice(val id: String, val name: String, val about: String, val kind: Kind, val embedding: FloatArray) {
+data class Voice(val id: String, val name: String, val about: String, val kind: Kind, val embedding: FloatArray,
+                 /** For a blend: the two voices it came from, and how much of it is the second. */
+                 val parents: List<String> = emptyList(), val share: Float = .5f) {
     override fun equals(other: Any?) = other is Voice && other.id == id && other.name == name
     override fun hashCode() = id.hashCode()
 }
@@ -41,19 +43,19 @@ class VoiceStore(context: Context) {
     val voices: StateFlow<List<Voice>> = all
 
     operator fun get(id: String?) = all.value.firstOrNull { it.id == id } ?: builtIn.first { it.name == "Juno" }
-    fun add(name: String, about: String, kind: Kind, embedding: FloatArray) = Voice(UUID.randomUUID().toString(), name.trim().ifEmpty { "My voice" }, about, kind, embedding).also { write(listOf(it) + own.value) }
+    fun add(name: String, about: String, kind: Kind, embedding: FloatArray, parents: List<String> = emptyList(), share: Float = .5f) = Voice(UUID.randomUUID().toString(), name.trim().ifEmpty { "My voice" }, about, kind, embedding, parents, share).also { write(listOf(it) + own.value) }
     fun rename(id: String, name: String) = write(own.value.map { if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }) else it })
     fun delete(id: String) = write(own.value.filter { it.id != id })
 
     private fun write(list: List<Voice>) {
         val j = JSONArray()
-        for (v in list) j.put(JSONObject().put("id", v.id).put("name", v.name).put("about", v.about).put("kind", v.kind.name).put("emb", JSONArray(v.embedding.map { it.toDouble() })))
+        for (v in list) j.put(JSONObject().put("id", v.id).put("name", v.name).put("about", v.about).put("kind", v.kind.name).put("parents", JSONArray(v.parents)).put("share", v.share.toDouble()).put("emb", JSONArray(v.embedding.map { it.toDouble() })))
         File(file.path + ".tmp").apply { writeText(j.toString()); renameTo(file) }
         own.value = list; all.value = list + builtIn
     }
     private fun read(): List<Voice> = runCatching {
         val j = JSONArray(file.readText())
-        List(j.length()) { i -> j.getJSONObject(i).let { Voice(it.getString("id"), it.getString("name"), it.getString("about"), Kind.valueOf(it.getString("kind")), floats(it.getJSONArray("emb"))) } }
+        List(j.length()) { i -> j.getJSONObject(i).let { Voice(it.getString("id"), it.getString("name"), it.getString("about"), Kind.valueOf(it.getString("kind")), floats(it.getJSONArray("emb")), it.optJSONArray("parents")?.let { p -> List(p.length(), p::getString) }.orEmpty(), it.optDouble("share", .5).toFloat()) } }
     }.getOrDefault(emptyList())
     private fun floats(a: JSONArray) = FloatArray(a.length()) { a.getDouble(it).toFloat() }
 }
@@ -94,6 +96,8 @@ class Settings(context: Context) {
     var melody: Float get() = p.getFloat("melody", .6f); set(v) = p.edit().putFloat("melody", v).apply()
     var expression: Float get() = p.getFloat("expression", .6f); set(v) = p.edit().putFloat("expression", v).apply()
     var pitch: Float get() = p.getFloat("pitch", 0f); set(v) = p.edit().putFloat("pitch", v).apply()
+    /** Voice-ready apps get the chosen voice; otherwise they get your own. */
+    var inApps: Boolean get() = p.getBoolean("inApps", true); set(v) = p.edit().putBoolean("inApps", v).apply()
     var gate: Boolean get() = p.getBoolean("gate", true); set(v) = p.edit().putBoolean("gate", v).apply()
     var threads: Int get() = p.getInt("threads", 2); set(v) = p.edit().putInt("threads", v).apply()
     var steps: Int get() = p.getInt("steps", 2); set(v) = p.edit().putInt("steps", v).apply()

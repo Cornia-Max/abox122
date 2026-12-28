@@ -35,7 +35,7 @@ class LiveService : Service() {
     private fun action(a: String, title: String) = NotificationCompat.Action(0, title, PendingIntent.getService(this, a.hashCode(), Intent(this, LiveService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE))
     private fun notification(): Notification {
         val s = app.live.state.value
-        return NotificationCompat.Builder(this, "live").setSmallIcon(R.drawable.ic_voices).setContentTitle("Live as ${app.voices[s.voiceId].name}").setContentText(if (s.muted) "Muted" else "Your microphone is on")
+        return NotificationCompat.Builder(this, "live").setSmallIcon(R.drawable.ic_face).setContentTitle("Live as ${app.voices[s.voiceId].name}").setContentText(if (s.muted) "Muted" else "Your microphone is on")
             .setOngoing(true).setOnlyAlertOnce(true).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .addAction(action("mute", if (s.muted) "Unmute" else "Mute")).addAction(action("next", "Next voice")).addAction(action("stop", "Stop")).build()

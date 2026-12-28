@@ -1,14 +1,14 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Test call</title>
 <style>
-@font-face{font-family:Head;src:url(/res/font/barlow_condensed_600.ttf)}
-@font-face{font-family:Text;src:url(/res/font/barlow_400.ttf)}
-:root{color-scheme:light dark;--ground:#d3d9d0;--paper:#eef1ea;--ink:#141916;--muted:#4a534c}
-@media(prefers-color-scheme:dark){:root{--ground:#1b201d;--paper:#101311;--ink:#e3e8df;--muted:#a3aca4}}
+@font-face{font-family:Head;src:url(/res/font/gabarito_800.ttf)}
+@font-face{font-family:Text;src:url(/res/font/gabarito_400.ttf)}
+:root{color-scheme:light dark;--ground:#fff;--paper:#ececec;--ink:#000;--muted:#575757}
+@media(prefers-color-scheme:dark){:root{--ground:#000;--paper:#262626;--ink:#fff;--muted:#b3b3b3}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--ground);color:var(--ink);font:17px/1.5 Text,system-ui}
 canvas{display:block;width:100%;height:46vh;background:var(--paper)}
 main{padding:28px 24px}
-h1{margin:0 0 6px;font:600 44px/1.05 Head,system-ui}
+h1{margin:0 0 6px;font:800 44px/1.05 Head,system-ui;letter-spacing:-.025em}
 p{margin:0;max-width:34ch}
 output{display:block;margin-top:20px;color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums}
 </style>

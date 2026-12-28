@@ -6,27 +6,34 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.undertone.App
+import app.undertone.R
 import app.undertone.calls.CallScreen
 import app.undertone.calls.CallSite
 import app.undertone.live.Live
 
-enum class Tab { Live, Convert, Voices, Calls }
+enum class Tab(val icon: Int) { Live(0), Convert(R.drawable.ic_swap), Voices(R.drawable.ic_voices), Apps(R.drawable.ic_apps) }
 
 /** Where the app is. Held by the activity, so a shared clip can open the right tab. */
 class Nav {
@@ -52,7 +59,8 @@ class Nav {
 }
 
 @Composable fun Root(app: App, nav: Nav) = UndertoneTheme {
-    val live by app.live.state.collectAsStateWithLifecycle()
+    val live by app.live.state.collectAsStateWithLifecycle(); val voices by app.voices.voices.collectAsStateWithLifecycle()
+    val voice = voices.firstOrNull { it.id == live.voiceId } ?: app.voices[null]; val look = lookOf(voice)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val site = nav.call
         when {
@@ -67,31 +75,27 @@ class Nav {
                         when (nav.tab) {
                             Tab.Live -> LiveScreen(app, live, nav)
                             Tab.Voices -> VoicesScreen(app, live, nav)
-                            Tab.Calls -> CallsScreen(app, nav)
+                            Tab.Apps -> AppsScreen(app, live, voice, nav)
                             Tab.Convert -> ConvertScreen(app, live)
                         }
                     }
-                    Tabs(nav, live.phase == Live.Phase.On)
+                    if (nav.tab == Tab.Live) { val skin by animateColorAsState(look.skin, tween(260), label = "skin"); VoiceTheme(skin) { Tabs(nav, look, live.phase == Live.Phase.On) } } else Tabs(nav, look, live.phase == Live.Phase.On)
                 }
             }
         }
     }
 }
 
-/** Four words along the bottom edge. A bar marks where you are; a red square on Live means the microphone is on. */
-@Composable private fun Tabs(nav: Nav, onAir: Boolean) {
+/** The face in the first tab is the voice you're using, so it's always clear who you are, and awake while you're live. */
+@Composable private fun Tabs(nav: Nav, look: Look, onAir: Boolean) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.background(c.background)) {
-        Rule()
-        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).selectableGroup()) {
-            for (t in Tab.entries) {
-                val here = nav.tab == t
-                Box(Modifier.weight(1f).height(60.dp).selectable(here, role = Role.Tab) { nav.tab = t }.drawBehind { if (here) drawRect(c.onSurface, size = Size(size.width, 4.dp.toPx())) }, Alignment.Center) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (t == Tab.Live && onAir) Box(Modifier.padding(end = 7.dp).size(9.dp).background(c.error).semantics { contentDescription = "Microphone is on" })
-                        Text(t.name, style = MaterialTheme.typography.titleLarge, color = if (here) c.onSurface else c.onSurfaceVariant, maxLines = 1)
-                    }
-                }
+    Row(Modifier.fillMaxWidth().background(c.background).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 8.dp).selectableGroup()) {
+        for (t in Tab.entries) {
+            val here = nav.tab == t; val tint = if (here) c.onSurface else c.onSurfaceVariant
+            Column(Modifier.weight(1f).heightIn(min = 68.dp).clip(MaterialTheme.shapes.large).selectable(here, role = Role.Tab) { nav.tab = t }.padding(vertical = 8.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                if (t == Tab.Live) Face(look, Modifier.size(28.dp).clip(CircleShape).then(if (here) Modifier.border(2.dp, c.onSurface, CircleShape) else Modifier).semantics { if (onAir) contentDescription = "Microphone is on" }, { if (onAir) Pose(.5f) else Asleep })
+                else Icn(t.icon, tint = tint, size = 28.dp)
+                Text(t.name, Modifier.padding(top = 4.dp), autoSize = TextAutoSize.StepBased(9.sp, MaterialTheme.typography.labelMedium.fontSize), softWrap = false, style = MaterialTheme.typography.labelMedium, fontWeight = if (here) FontWeight.ExtraBold else FontWeight.Medium, color = tint, maxLines = 1)
             }
         }
     }
