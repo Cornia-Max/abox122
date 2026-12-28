@@ -39,7 +39,7 @@ sound and video files, and inside other apps that use the microphone. Everything
   once switched off. The same for the other ways of reading `AudioRecord` (16-bit, float, bytes, buffers, stereo).
   The finished 1.1 build was also used by hand from the Apps screen to the swapped-in app, with the real voice engine, but
   that emulator's microphone is silent, so only on a desktop has real speech gone through the link.
-  Version 1.0's main screens, live mode and video conversion, and reading MP3, M4A, WAV, OGG, FLAC, MP4, WebM, MKV and MOV.
+  Converting a video from start to finish, live mode (in 1.0), and reading MP3, M4A, WAV, OGG, FLAC, MP4, WebM, MKV and MOV.
 - On a desktop, with the app's own code: the voice engine, cloning from a messy ten-minute recording, the cloning
   download, and the call microphone through a real WebRTC connection.
 - Not yet: a physical phone, the real Discord app or any other app from a store made voice-ready, a clone finished on
