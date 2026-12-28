@@ -20,7 +20,7 @@ data class Work(val title: String, val text: String, val progress: Float)
 fun App.work(): Flow<Work?> = combine(clone.step, studio.state, links.apps) { c, s, a ->
     val making = a?.firstOrNull { it.stage == Links.Stage.Making }
     when {
-        c is CloneJob.Step.Working -> Work("Learning a voice", c.download?.let { it.trouble ?: "Downloading, ${it.have / 1_000_000} of ${it.bytes / 1_000_000} MB" } ?: when (c.stage) { Stage.Reading -> "Reading your clip"; Stage.Choosing -> "Finding the clearest moments"; Stage.Fetching -> "Downloading"; Stage.Learning -> "Learning"; Stage.Sampling -> "Making a sample" }, c.progress)
+        c is CloneJob.Step.Working -> Work("Learning a voice", c.download?.let { it.trouble ?: "Downloading, ${it.have / 1_000_000} of ${it.bytes / 1_000_000} MB" } ?: when (c.stage) { Stage.Reading -> "Reading your clip"; Stage.Separating -> "Taking out the music"; Stage.Choosing -> "Finding the clearest moments"; Stage.Fetching -> "Downloading"; Stage.Learning -> "Learning"; Stage.Sampling -> "Making a sample" }, c.progress)
         s.converting != null -> Work("Converting ${s.source?.name ?: "your clip"}", "${(s.converting * 100).toInt()}%", s.converting)
         s.reading != null -> Work("Reading your file", "${(s.reading * 100).toInt()}%", s.reading)
         making != null -> Work("Making ${making.name} voice-ready", "${(making.progress * 100).toInt()}%", making.progress)

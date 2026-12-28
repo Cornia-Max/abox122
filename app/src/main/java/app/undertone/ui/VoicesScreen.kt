@@ -37,7 +37,7 @@ import app.undertone.App
 import app.undertone.MainActivity
 import app.undertone.R
 import app.undertone.clone.CloneJob
-import app.undertone.clone.EncoderFile
+import app.undertone.clone.VoiceCloner
 import app.undertone.clone.Stage
 import app.undertone.data.*
 import app.undertone.live.Live
@@ -138,7 +138,7 @@ import kotlinx.coroutines.launch
                 Text("Whose voice is it?", Modifier.padding(horizontal = Gutter, vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)
                 for ((i, o) in listOf("Mine" to "I'm the person speaking in the clip.", "Someone who agreed" to "An adult who told me I can clone their voice.").withIndex()) Option(o.first, o.second, who == i) { who = i; ask = false }
                 if (ask) Problem("First say whose voice this is.", Modifier.padding(top = 14.dp))
-                Sub("Add the voice"); Words("Use any sound or video file, up to an hour. 30 seconds of clear speech is enough. With a longer clip, Undertone picks out the clearest moments. Singing works too, best without music behind it.")
+                Sub("Add the voice"); Words("Use any sound or video file, up to an hour. 30 seconds of clear speech is enough. With a longer clip, Undertone picks out the clearest moments. Music is taken out first. Talking works far better than singing.")
                 Keys(Modifier.padding(top = 18.dp)) { Key("Choose a file", { if (who < 0) ask = true else pick.launch(arrayOf("*/*")) }, Modifier.weight(1.6f), R.drawable.ic_upload, tone = Tone.Ink); Key("Record", { if (who < 0) ask = true else withMic(app.clone::record) }, Modifier.weight(1f), R.drawable.ic_mic) }
                 val (have, all) = app.clone.fetched
                 Text((if (!app.clone.needsDownload) "" else if (have > 0) "$have of $all MB of the voice tool is already here. The rest follows. " else "The first time, this downloads $all MB, so use Wi-Fi. ") + "Your clip never leaves the phone.", Modifier.padding(horizontal = Gutter, vertical = 16.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
@@ -172,7 +172,7 @@ import kotlinx.coroutines.launch
                         if (sure) Words("This deletes your clip. The voice tool stays.", Modifier.padding(top = 12.dp))
                         if (failed?.blocked == true) {
                             Sub("Get it with your browser"); Words("Browsers often get through where apps can't. Download the file there, then come back and pick it from your downloads.")
-                            Keys(Modifier.padding(top = 16.dp)) { Key("Open browser", { runCatching { activity?.startActivity(Intent(Intent.ACTION_VIEW, EncoderFile.LINK.toUri())) } }, Modifier.weight(1f)); Key("Pick the file", { given.launch(arrayOf("*/*")) }, Modifier.weight(1f), R.drawable.ic_upload) }
+                            Keys(Modifier.padding(top = 16.dp)) { Key("Open browser", { runCatching { activity?.startActivity(Intent(Intent.ACTION_VIEW, app.clone.link.toUri())) } }, Modifier.weight(1f)); Key("Pick the file", { given.launch(arrayOf("*/*")) }, Modifier.weight(1f), R.drawable.ic_upload) }
                         }
                     }
                     else -> {}
@@ -194,9 +194,9 @@ import kotlinx.coroutines.launch
     Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 9.dp), verticalAlignment = if (now) Alignment.Top else Alignment.CenterVertically) {
         Box(Modifier.size(28.dp).clip(CircleShape).background(if (done || now) c.onSurface else c.surfaceContainerHighest), Alignment.Center) { if (done) Icn(R.drawable.ic_check, "Done", tint = c.background, size = 18.dp) else if (now) Box(Modifier.size(10.dp).background(c.background, CircleShape)) }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(when (t) { Stage.Reading -> "Read your clip"; Stage.Choosing -> "Find the clearest moments"; Stage.Fetching -> "Get the voice tool, once"; Stage.Learning -> "Learn the voice"; Stage.Sampling -> "Say something with it" }, style = MaterialTheme.typography.titleLarge, color = if (done || now) c.onSurface else c.onSurfaceVariant)
+            Text(when (t) { Stage.Reading -> "Read your clip"; Stage.Separating -> "Take out the music"; Stage.Choosing -> "Find the clearest moments"; Stage.Fetching -> "Get the voice tool, once"; Stage.Learning -> "Learn the voice"; Stage.Sampling -> "Say something with it" }, style = MaterialTheme.typography.titleLarge, color = if (done || now) c.onSurface else c.onSurfaceVariant)
             if (now) {
-                Meter(s.progress, Modifier.padding(top = 9.dp))
+                Meter(s.download?.let { it.have / it.bytes.toFloat() } ?: s.progress, Modifier.padding(top = 9.dp))
                 s.download?.let { d -> Text(d.trouble ?: buildString { append("${d.have / 1_000_000} of ${d.bytes / 1_000_000} MB"); d.secondsLeft?.let { append(", ${soon(it)}") } }, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
             }
         }
@@ -213,13 +213,16 @@ import kotlinx.coroutines.launch
     var name by remember { mutableStateOf(d.name.take(24)) }; val l = d.learned; val playing = app.studio.state.collectAsState().value.playing == "clone"
     val pose by rememberSpeaking(d.preview.picture, playing)
     Column(Modifier.fillMaxWidth().background(look.skin)) { Face(look, Modifier.fillMaxWidth().height(210.dp), { pose }); Eaten(d.preview.picture, null, look, Modifier.fillMaxWidth().height(64.dp).padding(start = Gutter, end = Gutter, bottom = 16.dp), Color.Black) }
-    Sub(listOf("Expect a rough likeness", "Expect a fair likeness", "Expect a good likeness", "A great clip to learn from")[l.grade])
+    val alike = d.alike >= VoiceCloner.ALIKE; Sub(if (!alike) "This one didn't come out close" else listOf("A rough likeness", "A fair likeness", "A good likeness", "A good likeness")[l.grade])
     Words(buildString {
+        if (!alike) append("Undertone listened to the clone, and it doesn't sound much like the person in your clip. Singing and voice effects often cause that. A minute of them just talking comes much closer.\n\n")
         append("Learned from the best ${CloneJob.span(l.usedSeconds)} of ${CloneJob.span(l.totalSeconds)}. ")
-        append(if (l.snr >= 25) "The recording is clean. " else "There's background noise; a quieter clip would sound closer. ")
+        append(if (d.music) "The music was taken out first. " else if (l.snr >= 25) "The recording is clean. " else "There's background noise; a quieter clip would sound closer. ")
         if (l.consistency < .75f) append("The voice changes a lot through the clip. ")
         if (l.droppedOthers) append("Moments that sounded like someone else were left out.")
     }.trim())
     NameField(name, "", Modifier.padding(horizontal = Gutter, vertical = 20.dp)) { name = it }
     Keys { Key("Save voice", { app.studio.stopPlaying(); app.live.choose(app.clone.save(d, name)); close() }, Modifier.weight(1.6f), tone = Tone.Ink); Key("Listen", { app.studio.preview("clone", d.preview) }, Modifier.weight(1f), if (playing) R.drawable.ic_stop else R.drawable.ic_play) }
+    if (d.music) Keys(Modifier.padding(top = 10.dp)) { val on = app.studio.state.collectAsState().value.playing == "cleaned"; Key("Hear your clip without the music", app.studio::playCleaned, Modifier.weight(1f), if (on) R.drawable.ic_stop else R.drawable.ic_play) }
+    if (!alike) Keys(Modifier.padding(top = 10.dp)) { Key("Try another clip", { app.studio.stopPlaying(); app.clone.discard() }, Modifier.weight(1f)) }
 }

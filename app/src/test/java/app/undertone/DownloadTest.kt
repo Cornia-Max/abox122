@@ -33,9 +33,9 @@ class DownloadTest {
         val at = if (t.noRange) 0 else from; val body = data.copyOfRange(at, data.size); if (t.damage >= at) body[t.damage - at] = (body[t.damage - at] + 1).toByte()
         o.write("HTTP/1.1 ${if (at > 0) "206 Partial" else "200 OK"}\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray()); o.write(body, 0, minOf(t.cut, body.size)); o.flush()
     }
-    private fun file(link: String = "http://127.0.0.1:${server.localPort}/f") = EncoderFile(dir, link, data.size.toLong(), piece, sums) { naps += it }
-    private fun EncoderFile.get(online: () -> Boolean = { true }, tell: (EncoderFile.Now) -> Unit = {}) = download(online, { false }, tell)
-    private fun whole(e: EncoderFile) { assertTrue(e.ready); assertArrayEquals(data, e.file.readBytes()); assertFalse(part.exists()) }
+    private fun file(link: String = "http://127.0.0.1:${server.localPort}/f") = ModelFile(dir, link, data.size.toLong(), piece, sums) { naps += it }
+    private fun ModelFile.get(online: () -> Boolean = { true }, tell: (ModelFile.Now) -> Unit = {}) = download(online, { false }, tell)
+    private fun whole(e: ModelFile) { assertTrue(e.ready); assertArrayEquals(data, e.file.readBytes()); assertFalse(part.exists()) }
 
     @Test fun everyByteIsKeptWhenTheConnectionKeepsDropping() {
         turns = List(20) { Turn(cut = 47_113) } + Turn(); val e = file(); var least = 0L; e.get { assertTrue("went back from $least to ${it.have}", it.have >= least); least = it.have }

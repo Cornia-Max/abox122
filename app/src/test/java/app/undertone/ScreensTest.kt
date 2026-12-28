@@ -76,11 +76,12 @@ class ScreensTest {
     @Test fun callStopped() { ready(); shot("call_stopped") { CallStopped(CallSite.Test) {} } }
     @Test fun tune() { ready(); shot("tune") { Root(app, Nav().apply { tuning = true }) } }
     @Test fun clone() { ready(); shot("clone") { Root(app, Nav().apply { cloning = true }) } }
-    @Test fun cloneDone() { ready(); val y = audio("Atlas"); app.clone._step.value = CloneJob.Step.Done(Learned(FloatArray(EMBEDDING) { 1f }, 72, 1260, 31f, .82f, true), "My voice", Preview(y, Sonagram.of(y))); shot("clone_done") { Root(app, Nav().apply { cloning = true }) } }
+    @Test fun cloneDone() { ready(); val y = audio("Atlas"); app.clone._step.value = CloneJob.Step.Done(Learned(FloatArray(EMBEDDING) { 1f }, 72, 1260, 31f, .82f, true), "My voice", Preview(y, Sonagram.of(y)), .71f, false); shot("clone_done") { Root(app, Nav().apply { cloning = true }) } }
+    @Test fun cloneDoneSong() { ready(); val y = audio("Wren"); app.clone._step.value = CloneJob.Step.Done(Learned(FloatArray(EMBEDDING) { 1f }, 72, 190, 8f, .8f, false), "My song", Preview(y, Sonagram.of(y)), .39f, true); shot("clone_done_song") { Root(app, Nav().apply { cloning = true }) } }
     private fun cloning(name: String, step: CloneJob.Step) { app.clone._step.value = step; shot(name) { Root(app, Nav().apply { cloning = true }) } }
     @Test fun cloneRecording() { ready(); cloning("clone_recording", CloneJob.Step.Recording(23, .5f)) }
-    @Test fun cloneWorking() { ready(); cloning("clone_working", CloneJob.Step.Working(Stage.Fetching, .47f, EncoderFile.Now(182_000_000, EncoderFile.BYTES, 2_400_000f, null))) }
-    @Test fun cloneWaiting() { ready(); cloning("clone_waiting", CloneJob.Step.Working(Stage.Fetching, .47f, EncoderFile.Now(182_000_000, EncoderFile.BYTES, 0f, "Waiting for the internet. It carries on by itself."))) }
+    @Test fun cloneWorking() { ready(); cloning("clone_working", CloneJob.Step.Working(Stage.Fetching, .47f, ModelFile.Now(182_000_000, ModelFile.BYTES, 2_400_000f, null))) }
+    @Test fun cloneWaiting() { ready(); cloning("clone_waiting", CloneJob.Step.Working(Stage.Fetching, .47f, ModelFile.Now(182_000_000, ModelFile.BYTES, 0f, "Waiting for the internet. It carries on by itself."))) }
     @Test fun clonePaused() { ready(); cloning("clone_paused", CloneJob.Step.Paused("My voice", 95, false)) }
     @Test fun cloneBlocked() { ready(); cloning("clone_blocked", CloneJob.Step.Failed("The phone is online, but this network won't open huggingface.co, where the file is kept. An ad blocker, VPN, private DNS or a school network can do that. Try mobile data or another Wi-Fi, or get the file with your browser.", true, true)) }
     @Test fun voicesLearning() { ready(); app.clone._step.value = CloneJob.Step.Working(Stage.Learning, .4f); shot("voices_learning") { Root(app, Nav().apply { tab = Tab.Voices }) } }

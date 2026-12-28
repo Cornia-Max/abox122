@@ -28,7 +28,7 @@ class ProgressTest {
         val r = java.util.Random(3); val b = ByteArray(seconds * 32000); for (i in 0 until seconds * 16000) { val on = maxOf(0.0, sin(2 * PI * 2.2 * i / 16000)); var v = r.nextGaussian() * 12; for (h in 1..12) v += on * 2600 / h * sin(2 * PI * 130 * h * i / 16000); val s = v.toInt().coerceIn(-32768, 32767); b[2 * i] = s.toByte(); b[2 * i + 1] = (s shr 8).toByte() }
         clip.writeBytes(b)
     }
-    private fun job(link: String = "http://nowhere.invalid/f", online: () -> Boolean = { true }) = CloneJob(app, EncoderFile(File(app.filesDir, "enc"), link, 1000, 1000, listOf("0")) {}, online)
+    private fun job(link: String = "http://nowhere.invalid/f", online: () -> Boolean = { true }) = CloneJob(app, ModelFile(File(app.filesDir, "enc"), link, 1000, 1000, listOf("0")) {}, ModelFile(File(app.filesDir, "enc"), link, 1000, 1000, listOf("0"), "separator/v.onnx") {}, online)
     private fun CloneJob.until(what: (CloneJob.Step) -> Boolean): CloneJob.Step { val end = System.currentTimeMillis() + 20_000; while (!what(step.value)) { assertTrue("stuck at ${step.value}", System.currentTimeMillis() < end); Thread.sleep(10); ShadowLooper.idleMainLooper() }; return step.value }
 
     @Test fun aRecordingIsStillThereAfterTheAppWasClosed() { recorded(40); val s = job().step.value; assertEquals(CloneJob.Step.Paused("", 40, false), s) }

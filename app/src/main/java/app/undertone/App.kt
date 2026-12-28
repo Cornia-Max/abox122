@@ -3,7 +3,8 @@ package app.undertone
 import android.app.Application
 import android.content.Intent
 import app.undertone.clone.CloneJob
-import app.undertone.clone.EncoderFile
+import app.undertone.clone.ModelFile
+import app.undertone.clone.Separator
 import app.undertone.data.ClipStore
 import app.undertone.data.Previews
 import app.undertone.data.Settings
@@ -34,7 +35,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         voices = VoiceStore(this); clips = ClipStore(this); settings = Settings(this)
-        engine = Engine(this, settings); live = Live(this); studio = Studio(this); clone = CloneJob(this, EncoderFile(filesDir)); previews = Previews(this); links = Links(this)
+        engine = Engine(this, settings); live = Live(this); studio = Studio(this); clone = CloneJob(this, ModelFile(filesDir), Separator.file(filesDir)); previews = Previews(this); links = Links(this)
         ready.countDown()
         scope.launch(Dispatchers.IO) { clips.refresh() }
     }

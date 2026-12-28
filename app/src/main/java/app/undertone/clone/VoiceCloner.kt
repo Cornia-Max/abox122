@@ -48,10 +48,10 @@ object VoiceCloner {
     private const val BEST = 10
 
     /** Rates every 8 s of the recording for speech, noise and clipping. Runs in one pass over the file. */
-    private fun rate(pcm: PcmFile, progress: (Float) -> Unit): List<Stretch> {
+    private fun rate(pcm: Clip, progress: (Float) -> Unit): List<Stretch> {
         val out = ArrayList<Stretch>(); var at = 0
         while (at + 3 * SAMPLE_RATE <= pcm.samples) {
-            val x = pcm.read(at, WINDOW); rate(x)?.let { (snr, score) -> out += Stretch(at, snr, score) }
+            rate(pcm.clear(at, WINDOW))?.let { (_, score) -> out += Stretch(at, pcm.contrast(at, WINDOW), score) }
             at += WINDOW; progress(at / pcm.samples.toFloat())
         }
         return out
@@ -68,22 +68,27 @@ object VoiceCloner {
         return snr to snr.coerceAtMost(45f) + 25 * speech.coerceAtMost(.85f) - 2500 * clipped.coerceAtMost(.02f)
     }
 
-    /** The moments worth learning from. Quick, and says no to a clip that can't work before anything big is started. */
-    fun choose(pcm: PcmFile, stage: (Stage, Float) -> Unit): List<Stretch> {
+    /** Whether it's worth starting at all. */
+    fun check(pcm: PcmFile) {
         if (pcm.seconds < 5) throw CloneException("That's too short. Use at least 10 seconds of speech; 30 seconds or more is best.")
+        if ((0 until pcm.seconds).none { rms(pcm.read(it * SAMPLE_RATE, SAMPLE_RATE)) > .003f }) throw CloneException("There's nothing to hear in this clip. Check the microphone, or choose another file.")
+    }
+
+    /** The moments worth learning from. Quick, and says no to a clip that can't work before anything big is started. */
+    fun choose(pcm: Clip, stage: (Stage, Float) -> Unit): List<Stretch> {
         stage(Stage.Choosing, 0f)
         val good = rate(pcm) { stage(Stage.Choosing, it) }
-        if (good.isEmpty()) throw CloneException("No clear speech found. Use a recording with one person talking and no music.")
+        if (good.isEmpty()) throw CloneException("No clear voice found in this clip. Use one where a person can be heard well for at least 10 seconds.")
         // Sample the whole recording evenly, taking the cleanest moment of each part. Picking only the cleanest overall
         // would learn whoever had the best microphone instead of whoever the recording is about.
         val parts = minOf(PARTS, good.size)
         return (0 until parts).map { k -> good.subList(k * good.size / parts, (k + 1) * good.size / parts).maxBy { it.score } }
     }
 
-    fun learn(pcm: PcmFile, tried: List<Stretch>, encoder: File, threads: Int, made: Prints = Prints(null), stage: (Stage, Float) -> Unit): Learned {
+    fun learn(pcm: Clip, tried: List<Stretch>, encoder: File, threads: Int, made: Prints = Prints(null), stage: (Stage, Float) -> Unit): Learned {
         var loaded: SpeakerEncoder? = null
         val prints = try {
-            tried.mapIndexed { i, w -> stage(Stage.Learning, i / tried.size.toFloat()); made[w.start] ?: (loaded ?: SpeakerEncoder(encoder, threads).also { loaded = it }).embed(pcm.read(w.start, WINDOW).also(::level)).also { made[w.start] = it } }
+            tried.mapIndexed { i, w -> stage(Stage.Learning, i / tried.size.toFloat()); made[w.start] ?: (loaded ?: SpeakerEncoder(encoder, threads).also { loaded = it }).embed(pcm.gentle(w.start, WINDOW)).also { made[w.start] = it } }
         } finally { loaded?.close() }
         // Everyone who speaks forms a group of similar prints. The biggest group is the person who talks the most.
         val person = prints.indices.map { i -> prints.indices.filter { j -> cosine(prints[i], prints[j]) > SAME_SPEAKER } }.maxWith(compareBy({ it.size }, { g -> g.sumOf { tried[it].score.toDouble() } }))
@@ -94,7 +99,11 @@ object VoiceCloner {
         stage(Stage.Learning, 1f)
         return Learned(mean, group.sumOf { minOf(WINDOW, pcm.samples - tried[it].start) } / SAMPLE_RATE, pcm.seconds, group.map { tried[it].snr }.average().toFloat(), kept.map { cosine(it, mean) }.average().toFloat(), person.size < prints.size)
     }
-    private fun level(x: FloatArray) { val r = rms(x); if (r > 1e-4f) { val g = (.08f / r).coerceIn(.2f, 12f); for (i in x.indices) x[i] = (x[i] * g).coerceIn(-1f, 1f) } }
+    /** How much the finished clone sounds like the person, from what it said. Clones from talking reach .62 to .79, from singing .33 to .44. */
+    fun compare(said: FloatArray, print: FloatArray, encoder: File, threads: Int): Float = SpeakerEncoder(encoder, threads).use { cosine(it.embed(said), print) }
+    /** Below this a clone doesn't really sound like the person. */
+    const val ALIKE = .53f
+    internal fun level(x: FloatArray): FloatArray { val g = (.08f / maxOf(1e-4f, rms(x))).coerceIn(.2f, 12f); return FloatArray(x.size) { (x[it] * g).coerceIn(-1f, 1f) } }
     /** Windows from one person score 0.66 or more against each other, different people 0.37 or less (LibriSpeech dev-clean). */
     const val SAME_SPEAKER = .5f
 }
@@ -102,7 +111,7 @@ object VoiceCloner {
 class SpeakerEncoder(file: File, threads: Int) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
     private val session = OrtSession.SessionOptions().use { it.setIntraOpNumThreads(threads); it.setCPUArenaAllocator(false); it.setMemoryPatternOptimization(false); env.createSession(file.path, it) }
-    fun embed(x: FloatArray): FloatArray = OnnxTensor.createTensor(env, FloatBuffer.wrap(x), longArrayOf(1, x.size.toLong())).use { t ->
+    fun embed(said: FloatArray): FloatArray = OnnxTensor.createTensor(env, FloatBuffer.wrap(VoiceCloner.level(said)), longArrayOf(1, said.size.toLong())).use { t ->
         session.run(mapOf("wav" to t)).use { r -> (r.get(0) as OnnxTensor).floatBuffer.let { b -> FloatArray(EMBEDDING).also { b.get(it) } } }
     }
     override fun close() = session.close()

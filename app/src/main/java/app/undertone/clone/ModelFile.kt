@@ -16,14 +16,14 @@ import kotlin.concurrent.thread
 class DownloadException(message: String, val blocked: Boolean = false) : IOException(message)
 
 /**
- * The speaker encoder is only needed to learn a new voice, so it is fetched once, on request.
+ * A model that is only needed to learn a new voice, so it is fetched once, on request. By default the speaker encoder.
  *
- * It is large and phones lose their connection all the time, so it arrives in pieces that are checked one by one. A
+ * They are large and phones lose their connection all the time, so a file arrives in pieces that are checked one by one. A
  * dropped connection, a closed app or a flat battery costs nothing that was already on the phone, and a damaged piece
  * costs only that piece.
  */
-class EncoderFile(dir: File, private val link: String = LINK, val bytes: Long = BYTES, private val piece: Long = PIECE, private val sums: List<String> = SUMS.split(" "), private val nap: (Long) -> Unit = Thread::sleep) {
-    val file = File(dir, "encoder/speaker.int8.onnx")
+class ModelFile(dir: File, val link: String = LINK, val bytes: Long = BYTES, private val piece: Long = PIECE, private val sums: List<String> = SUMS.split(" "), name: String = "encoder/speaker.int8.onnx", private val nap: (Long) -> Unit = Thread::sleep) {
+    val file = File(dir, name)
     private val part = File(file.path + ".part")
     val ready get() = file.length() == bytes
     /** How much is on the phone. */

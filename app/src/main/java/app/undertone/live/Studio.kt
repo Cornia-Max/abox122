@@ -121,6 +121,7 @@ class Studio(private val app: App) {
 
     fun preview(v: Voice) = toggle(v.id) { app.previews.make(v)?.audio }
     fun preview(key: String, p: Preview) = toggle(key) { p.audio }
+    fun playCleaned() = toggle("cleaned") { withContext(Dispatchers.IO) { app.clone.cleaned() } }
     fun playSource() = toggle("source") { withContext(Dispatchers.IO) { PcmFile(pcm).let { it.read(0, minOf(it.samples, SAMPLE_RATE * 600)) } } }
     fun play(c: ClipStore.Clip) = toggle(c.file.path) { pcm(c) }
     suspend fun pcm(c: ClipStore.Clip) = withContext(Dispatchers.IO) { runCatching { val t = File.createTempFile("play", ".pcm", app.cacheDir); try { decode(app, Uri.fromFile(c.file), t, MAX_SECONDS) {}.let { it.read(0, it.samples) } } finally { t.delete() } }.getOrNull() }

@@ -178,7 +178,7 @@ import kotlinx.coroutines.withContext
         "Your voice stays here" to "Everything is converted on this phone. There's no account, no advertising and no tracking. Undertone goes online for one download when you first clone a voice, and for the calls you open. Apps you make voice-ready get their sound from Undertone inside the phone, without the internet.",
         "Where it works" to "In any app you make voice-ready on the Apps tab, and in calls you open there. Ordinary phone calls can't be changed, because Android handles those itself.",
         "Whose voice" to "Clone your own voice, or that of an adult who agreed. Don't use a voice to pass as someone else, or to get money or personal details out of people.",
-        "Credits" to "Voice model: MeanVC2 by ASLP-lab, converted by kiarina, Apache 2.0. Voice learning: a speaker encoder built on WavLM and UniSpeech, CC BY-SA 3.0. The built-in voices and the line they speak come from LibriSpeech, CC BY 4.0. Icons: Lucide, ISC. Lettering: Gabarito by Naipe Foundry, SIL Open Font License. Rewriting apps: smali by Ben Gruver and Google, BSD, and apksig from the Android Open Source Project, Apache 2.0.",
+        "Credits" to "Voice model: MeanVC2 by ASLP-lab, converted by kiarina, Apache 2.0. Voice learning: a speaker encoder built on WavLM and UniSpeech, CC BY-SA 3.0. Music removal: Spleeter by Deezer, MIT, converted by the sherpa-onnx project. The built-in voices and the line they speak come from LibriSpeech, CC BY 4.0. Icons: Lucide, ISC. Lettering: Gabarito by Naipe Foundry, SIL Open Font License. Rewriting apps: smali by Ben Gruver and Google, BSD, and apksig from the Android Open Source Project, Apache 2.0.",
     )) { Sub(title); Words(text) }
     Spacer(Modifier.height(32.dp))
 }
