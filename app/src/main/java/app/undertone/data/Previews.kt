@@ -34,7 +34,9 @@ class Previews(private val app: App) {
         }?.also { ready[v.id] = it }
     }
     /** Makes a preview without keeping it, for voices that aren't saved yet. */
-    suspend fun draft(v: Voice): Preview = withContext(Dispatchers.Default) { convert(v).let { Preview(it, Sonagram.of(it)) } }
+    suspend fun draft(v: Voice): Preview = idle { withContext(Dispatchers.Default) { convert(v).let { Preview(it, Sonagram.of(it)) } } }
+    /** Runs [then] while no preview is being made. */
+    suspend fun <T> idle(then: suspend () -> T): T = one.withLock { then() }
     fun keep(id: String, p: Preview) { ready[id] = p; app.scope.launch(Dispatchers.IO) { File(dir, id).writeBytes(toPcm16(p.audio)) } }
     fun drop(id: String) { ready.remove(id); File(dir, id).delete() }
     private fun convert(v: Voice) = app.engine.convert(v, app.engine.sample(), 2)

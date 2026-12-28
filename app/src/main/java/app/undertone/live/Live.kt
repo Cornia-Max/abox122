@@ -6,6 +6,7 @@ import android.media.*
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.os.Process
+import android.os.SystemClock
 import app.undertone.App
 import app.undertone.media.SoundWriter
 import app.undertone.data.Voice
@@ -38,7 +39,9 @@ class Live(private val app: App) {
     data class State(val phase: Phase = Phase.Off, val voiceId: String, val muted: Boolean = false, val monitor: Boolean = false, val recording: Boolean = false,
                      val level: Float = 0f, val delayMs: Int = 0, val load: Float = 0f, val note: String? = null,
                      /** The app whose microphone is being changed, or was found to be open while [Settings.inApps] is off. */
-                     val guest: Guest? = null, val inApps: Boolean = true)
+                     val guest: Guest? = null, val inApps: Boolean = true,
+                     /** When it went live, in [SystemClock.elapsedRealtime] time. */
+                     val since: Long = 0)
     internal val _state = MutableStateFlow(State(voiceId = app.voices[app.settings.voice].id, inApps = app.settings.inApps))
     val state: StateFlow<State> = _state
 
@@ -62,7 +65,7 @@ class Live(private val app: App) {
         chain?.let { c -> thread { c.timbre = app.engine.timbre(v) } }
     }
     fun next() { val l = app.voices.voices.value; choose(l[(l.indexOfFirst { it.id == state.value.voiceId } + 1) % l.size]) }
-    fun retune() { chain?.let(app.engine::apply) }
+    fun retune() { chain?.let { app.engine.apply(it); it.steps = app.settings.steps } }
     fun mute(on: Boolean) = _state.update { it.copy(muted = on) }
     fun monitor(on: Boolean) = _state.update { it.copy(monitor = on) }
     /** Plays a finished clip to whoever is listening, mixed with the live voice. */
@@ -115,7 +118,7 @@ class Live(private val app: App) {
             when {
                 now != null && now.owner === owner && now.rate == rate && worker?.isAlive == true -> now
                 now != null && !now.quiet && worker?.isAlive == true -> return ByteArray(pcm.size) // a second microphone, while the first is still in use
-                else -> Relay(owner, rate).also { n ->
+                else -> Relay(owner, rate, { app.settings.cushion }).also { n ->
                     relay = n; app.stopService(Intent(app, LiveService::class.java))
                     _state.update { it.copy(phase = Phase.Starting, note = null) }; begin { n }
                 }
@@ -164,7 +167,7 @@ class Live(private val app: App) {
         var speaker: AudioTrack? = null
         open().use { feed ->
             try {
-                scope.clear(); _state.update { if (run == id) it.copy(phase = Phase.On) else it }
+                scope.clear(); _state.update { if (run == id) it.copy(phase = Phase.On, since = SystemClock.elapsedRealtime()) else it }
                 var fed = 0L; var made = 0L; var load = 0f; var late = 0
                 while (run == id) {
                     val x = feed.next { run == id } ?: break
@@ -182,7 +185,7 @@ class Live(private val app: App) {
                     else speaker?.let { it.release(); speaker = null }
                     late = if (feed.behind()) 40 else late - 1
                     _state.update { it.copy(level = rms(y).coerceAtMost(.35f) / .35f, load = load, delayMs = ((fed - made) / 16 + took + feed.waiting * 160).toInt(),
-                        note = if (late > 0) "This phone is falling behind. Open Tune and run the speed test." else null) }
+                        note = if (late > 0) "This phone is falling behind. Open Tune and choose a faster setting." else null) }
                 }
             } finally { speaker?.release() }
         }

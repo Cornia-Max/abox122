@@ -1,6 +1,7 @@
 package app.undertone
 
 import android.app.Application
+import android.content.Intent
 import app.undertone.clone.CloneJob
 import app.undertone.clone.EncoderFile
 import app.undertone.data.ClipStore
@@ -24,6 +25,10 @@ class App : Application() {
     lateinit var live: Live; lateinit var studio: Studio; lateinit var clone: CloneJob; lateinit var previews: Previews
     lateinit var links: Links
     private val ready = CountDownLatch(1)
+    /** Whether the person is looking at Undertone. */
+    @Volatile var visible = false
+    /** Call after starting something long, so it goes on with the screen off or another app open. */
+    fun keepGoing() { runCatching { startForegroundService(Intent(this, WorkService::class.java)) } } // refused from the background, where it still runs for as long as Android lets it
     /** Another app can call in before [onCreate] is done. */
     fun awaitReady() { ready.await(10, TimeUnit.SECONDS) }
     override fun onCreate() {

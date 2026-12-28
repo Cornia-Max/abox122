@@ -43,7 +43,7 @@ class VoiceStore(context: Context) {
     val voices: StateFlow<List<Voice>> = all
 
     operator fun get(id: String?) = all.value.firstOrNull { it.id == id } ?: builtIn.first { it.name == "Juno" }
-    fun add(name: String, about: String, kind: Kind, embedding: FloatArray, parents: List<String> = emptyList(), share: Float = .5f) = Voice(UUID.randomUUID().toString(), name.trim().ifEmpty { "My voice" }, about, kind, embedding, parents, share).also { write(listOf(it) + own.value) }
+    fun add(name: String, about: String, kind: Kind, embedding: FloatArray, parents: List<String> = emptyList(), share: Float = .5f, id: String = UUID.randomUUID().toString()) = Voice(id, name.trim().ifEmpty { "My voice" }, about, kind, embedding, parents, share).also { write(listOf(it) + own.value) }
     fun rename(id: String, name: String) = write(own.value.map { if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }) else it })
     fun delete(id: String) = write(own.value.filter { it.id != id })
 
@@ -64,6 +64,8 @@ class VoiceStore(context: Context) {
 class ClipStore(context: Context) {
     data class Clip(val file: File, val title: String, val voice: String, val seconds: Int, val frame: Bitmap?) {
         val isVideo get() = file.extension != "m4a"
+        val made get() = file.name.substringBefore('_').toLongOrNull() ?: file.lastModified()
+        val bytes by lazy { file.length() }
         val type get() = when (file.extension) { "m4a" -> "audio/mp4"; "webm" -> "video/webm"; else -> "video/mp4" }
         val shareName get() = "$title ($voice).${file.extension}"
     }
@@ -99,7 +101,22 @@ class Settings(context: Context) {
     /** Voice-ready apps get the chosen voice; otherwise they get your own. */
     var inApps: Boolean get() = p.getBoolean("inApps", true); set(v) = p.edit().putBoolean("inApps", v).apply()
     var gate: Boolean get() = p.getBoolean("gate", true); set(v) = p.edit().putBoolean("gate", v).apply()
+    /** How this phone is set up for speed. [steps] is the live quality from 1 to 3, [cushion] the extra delay in other apps, in ms. */
     var threads: Int get() = p.getInt("threads", 2); set(v) = p.edit().putInt("threads", v).apply()
     var steps: Int get() = p.getInt("steps", 2); set(v) = p.edit().putInt("steps", v).apply()
-    var speed: Float get() = p.getFloat("speed", 0f); set(v) = p.edit().putFloat("speed", v).apply()
+    /** Whether the question about notifications has been put. */
+    var asked: Boolean get() = p.getBoolean("asked", false); set(v) = p.edit().putBoolean("asked", v).apply()
+    var cushion: Int get() = p.getInt("cushion", 0); set(v) = p.edit().putInt("cushion", v).apply()
+    /** From the speed test: the share of its time this phone needs for quality 1, 2 and 3, and what suits it best. Empty before the test. */
+    var loads: List<Float> get() = p.getString("loads", null)?.split(" ")?.mapNotNull(String::toFloatOrNull)?.takeIf { it.size == 3 }.orEmpty(); set(v) = p.edit().putString("loads", v.joinToString(" ")).apply()
+    var bestThreads: Int get() = p.getInt("bestThreads", 2); set(v) = p.edit().putInt("bestThreads", v).apply()
+    val bestSteps get() = loads.let { if (it.isEmpty() || it[1] < SMOOTH) 2 else 1 }
+
+    /** Everything on the Tune page, so a reset can be undone. */
+    data class Tuning(val melody: Float = .6f, val expression: Float = .6f, val pitch: Float = 0f, val gate: Boolean = true, val threads: Int, val steps: Int, val cushion: Int = 0)
+    val fresh get() = Tuning(threads = bestThreads, steps = bestSteps)
+    var tuning: Tuning get() = Tuning(melody, expression, pitch, gate, threads, steps, cushion)
+        set(t) { melody = t.melody; expression = t.expression; pitch = t.pitch; gate = t.gate; threads = t.threads; steps = t.steps; cushion = t.cushion }
+    /** Above this share a phone has too little to spare for the moments it is busy. */
+    companion object { const val SMOOTH = .65f }
 }

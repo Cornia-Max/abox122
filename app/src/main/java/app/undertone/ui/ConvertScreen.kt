@@ -1,6 +1,9 @@
 package app.undertone.ui
 
 import android.content.Intent
+import android.os.SystemClock
+import android.text.format.DateUtils
+import android.text.format.Formatter
 import android.view.WindowManager
 import android.widget.MediaController
 import android.widget.VideoView
@@ -44,6 +47,7 @@ import kotlinx.coroutines.launch
     val withMic = rememberMic(app); val off = live.phase == Live.Phase.Off
     // Some phones label MP3s and videos oddly, so every file can be picked and the app checks what's inside.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) app.studio.load(u, (activity as MainActivity).fileName(u)) }
+    AskToNotify(app, s.converting != null)
     var choosing by remember { mutableStateOf(false) }; var open by remember { mutableStateOf<String?>(null) }; var watching by remember { mutableStateOf<ClipStore.Clip?>(null) }
     LaunchedEffect(s.done) { s.done?.let { open = it.path } }
     DisposableEffect(s.converting != null) { val w = activity?.window; if (s.converting != null) w?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); onDispose { w?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } }
@@ -79,12 +83,14 @@ import kotlinx.coroutines.launch
     val c = MaterialTheme.colorScheme; val working = s.converting != null
     Row(Modifier.padding(start = Gutter, end = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         src.frame?.let { Image(it.asImageBitmap(), null, Modifier.padding(end = 14.dp).size(56.dp).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop) }
-        Column(Modifier.weight(1f)) { Text(src.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${if (src.videoType != null) "Video" else "Sound"}, ${clock(src.seconds)}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+        Column(Modifier.weight(1f)) { Text(src.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${if (src.videoType != null) "Video" else "Sound"}, ${clock(src.seconds)}${app.settings.loads.lastOrNull()?.takeIf { !working }?.let { ", takes ${span((src.seconds * it).toInt())}" }.orEmpty()}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
         if (!working) { Playing(app, "source", "the original") { app.studio.playSource() }; IconButton(app.studio::discard) { Icn(R.drawable.ic_close, "Remove this file") } }
     }
     Eaten(src.before, s.converting, lookOf(voice), Modifier.fillMaxWidth().height(148.dp).padding(horizontal = Gutter).semantics { contentDescription = "Picture of the clip"; if (working) progressBarRangeInfo = ProgressBarRangeInfo(s.converting ?: 0f, 0f..1f) })
     if (working) {
-        Text("${((s.converting ?: 0f) * 100).toInt()}% now ${voice.name}. Keep the app open.", Modifier.padding(horizontal = Gutter, vertical = 16.dp), style = MaterialTheme.typography.titleMedium)
+        val done = s.converting ?: 0f; val spent = (SystemClock.elapsedRealtime() - s.began) / 1000f; val left = if (done > .04f && spent > 3) (spent * (1 - done) / done).toInt() else null
+        Text("${(done * 100).toInt()}% now ${voice.name}${left?.let { ", " + soon(it) }.orEmpty()}", Modifier.padding(start = Gutter, end = Gutter, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
+        Words("You can open another app or turn the screen off. It carries on.", Modifier.padding(bottom = 16.dp))
         Keys { Key("Cancel", app.studio::discard, Modifier.weight(1f)) }
     } else Keys(Modifier.padding(top = 16.dp)) { Key("Convert to ${voice.name}", { app.studio.convert(voice) }, Modifier.weight(1.7f), tone = Tone.Ink); Key("Change", choose, Modifier.weight(1f)) }
 }
@@ -96,7 +102,7 @@ import kotlinx.coroutines.launch
         Surface(toggle, Modifier.fillMaxWidth().semantics { stateDescription = if (open) "Expanded" else "Collapsed" }, color = androidx.compose.ui.graphics.Color.Transparent) {
             Row(Modifier.heightIn(min = 76.dp).padding(start = Gutter, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 k.frame?.let { Image(it.asImageBitmap(), null, Modifier.padding(end = 14.dp).size(56.dp).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop) } ?: app.voices.voices.collectAsState().value.firstOrNull { it.name == k.voice }?.let { v -> val pose by rememberSpeaking(app, v.id); Face(lookOf(v), Modifier.padding(end = 14.dp).size(56.dp).clip(CircleShape), { pose }) }
-                Column(Modifier.weight(1f).padding(vertical = 10.dp)) { Text(k.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${k.voice}, ${clock(k.seconds)}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                Column(Modifier.weight(1f).padding(vertical = 10.dp)) { Text(k.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${k.voice}, ${clock(k.seconds)}, ${Formatter.formatShortFileSize(app, k.bytes)}, ${DateUtils.getRelativeTimeSpanString(k.made, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString().replaceFirstChar(Char::lowercase)}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
                 Playing(app, k.file.path, k.title) { if (k.isVideo) { app.studio.stopPlaying(); watch() } else app.studio.play(k) }
             }
         }

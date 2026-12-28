@@ -2,6 +2,7 @@ package app.undertone
 
 import app.undertone.clone.CloneException
 import app.undertone.clone.EncoderFile
+import app.undertone.clone.Learned
 import app.undertone.clone.VoiceCloner
 import app.undertone.data.cosine
 import app.undertone.media.PcmFile
@@ -16,7 +17,7 @@ import java.io.File
  */
 class CloneTest {
     private val dir = System.getenv("UNDERTONE_CLONE")?.let(::File)
-    private fun learn(n: String) = VoiceCloner.learn(PcmFile(File(dir, "$n.pcm")), File(dir, "speaker.int8.onnx"), 3) { _, _ -> }
+    private fun learn(n: String): Learned { val p = PcmFile(File(dir, "$n.pcm")); return VoiceCloner.learn(p, VoiceCloner.choose(p) { _, _ -> }, File(dir, "speaker.int8.onnx"), 3) { _, _ -> } }
 
     @Test fun findsTheRightPersonInAMessyRecording() {
         assumeTrue(dir != null)
@@ -25,9 +26,15 @@ class CloneTest {
         println("CLONE messy vs target ${cosine(m.embedding, target.embedding)}, vs the other person ${cosine(m.embedding, other.embedding)}; 20 s clip vs target ${cosine(short.embedding, target.embedding)}")
         assertTrue(cosine(m.embedding, target.embedding) > .85f); assertTrue(cosine(m.embedding, other.embedding) < .4f)
     }
-    @Test fun refusesWhatItShouldNotOrCannotClone() {
+    /** A high voice is as good as any other. With music behind it, it works or says why not, but never blames the voice. */
+    @Test fun learnsAHighVoiceAlsoWithSomeMusicBehindIt() {
+        assumeTrue(dir != null); val alone = learn("high"); println("CLONE high: used ${alone.usedSeconds} of ${alone.totalSeconds} s, consistency ${alone.consistency}")
+        for (db in listOf(20, 12, 6, 0)) println("CLONE high, music $db dB below: " + runCatching { learn("song$db") }.fold({ "alike ${cosine(it.embedding, alone.embedding)}, used ${it.usedSeconds} s, grade ${it.grade}" }, { it.message }))
+        assertTrue(cosine(learn("song20").embedding, alone.embedding) > .7f)
+    }
+    @Test fun refusesWhatItCannotClone() {
         assumeTrue(dir != null)
-        for ((n, words) in listOf("high" to "child", "music" to "No clear speech", "three" to "too short")) {
+        for ((n, words) in listOf("music" to "No clear speech", "three" to "too short")) {
             val e = assertThrows(CloneException::class.java) { learn(n) }; println("CLONE $n: ${e.message}"); assertTrue(e.message, words in e.message!!)
         }
     }
@@ -35,10 +42,10 @@ class CloneTest {
     /** Fetches the real 387 MB file, stopping partway and carrying on. Runs only when UNDERTONE_DOWNLOAD names a folder. */
     @Test fun downloadCarriesOnWhereItStopped() {
         val to = System.getenv("UNDERTONE_DOWNLOAD")?.let(::File); assumeTrue(to != null)
-        to!!.deleteRecursively(); val e = EncoderFile(to); val part = File(e.file.path + ".part"); var p = 0f
-        e.download({ p = it }) { p > .3f }; val half = part.length(); assertFalse(e.ready); assertTrue(half > EncoderFile.BYTES / 4)
-        var first = -1f; e.download({ if (first < 0) first = it }) { false }
-        println("CLONE download stopped at ${half / 1_000_000} MB, carried on from ${(first * EncoderFile.BYTES / 1_000_000).toInt()} MB, complete ${e.ready}")
-        assertTrue(e.ready); assertTrue(first >= half / EncoderFile.BYTES.toFloat()); assertFalse(part.exists())
+        to!!.deleteRecursively(); val e = EncoderFile(to); val part = File(e.file.path + ".part"); var n = 0L
+        e.download({ true }, { n > EncoderFile.BYTES * .3 }) { n = it.have }; val half = part.length(); assertFalse(e.ready); assertTrue(half > EncoderFile.BYTES / 4)
+        var first = -1L; e.download({ true }, { false }) { if (first < 0) first = it.have }
+        println("CLONE download stopped at ${half / 1_000_000} MB, carried on from ${first / 1_000_000} MB, complete ${e.ready}")
+        assertTrue(e.ready); assertEquals(half, first); assertFalse(part.exists())
     }
 }

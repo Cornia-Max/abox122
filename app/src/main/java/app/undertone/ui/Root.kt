@@ -65,7 +65,7 @@ class Nav {
         val site = nav.call
         when {
             site != null -> CallScreen(app, site) { nav.call = null }
-            nav.cloning -> { BackHandler { app.clone.reset(); nav.cloning = false }; CloneScreen(app) { nav.cloning = false } }
+            nav.cloning -> { BackHandler { app.clone.stopRecording(); nav.cloning = false }; CloneScreen(app) { nav.cloning = false } }
             nav.about -> { BackHandler { nav.about = false }; AboutScreen { nav.about = false } }
             nav.tuning -> { BackHandler { nav.tuning = false }; TuneScreen(app, { nav.about = true }) { nav.tuning = false } }
             else -> {

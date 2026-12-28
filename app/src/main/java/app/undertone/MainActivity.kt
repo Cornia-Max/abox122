@@ -22,11 +22,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); shared(intent) }
     /** A clip shared from another app opens in Convert, ready to convert. */
     private fun shared(i: Intent?) {
+        if (i?.action == WorkService.CLONING) { nav.cloning = true; return }
         if (i?.action != Intent.ACTION_SEND) return
         val uri = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java) ?: return
         if (uri.scheme != "content") return
         nav.tab = Tab.Convert; (application as App).studio.load(uri, fileName(uri))
     }
+    override fun onStart() { super.onStart(); (application as App).visible = true }
+    override fun onStop() { (application as App).visible = false; super.onStop() }
     fun fileName(uri: Uri): String = runCatching {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()?.substringBeforeLast('.')?.take(60) ?: "Clip"

@@ -7,6 +7,7 @@ class VoiceChain(models: VoiceModels, timbre: Timbre, steps: Int, noise: () -> F
     private val shaper = SpeechShaper()
 
     var timbre by converter::timbre
+    var steps by converter::steps
     var melody by transfer::amount
     var pitch by transfer::semitones
     var expression by shaper::expression

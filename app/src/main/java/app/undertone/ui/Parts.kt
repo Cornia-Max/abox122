@@ -33,16 +33,24 @@ val Gutter = 20.dp
 @Composable fun Icn(@DrawableRes id: Int, label: String? = null, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current, size: Dp = 24.dp) = Icon(painterResource(id), label, modifier.size(size), tint)
 fun clock(s: Int) = if (s < 3600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
 
+/** Roughly how long something takes. */
+fun span(s: Int) = if (s < 55) "about ${maxOf(5, (s + 4) / 10 * 10)} s" else if (s < 3300) "about ${(s + 30) / 60} min" else "about ${(s + 1800) / 3600} h"
+/** A stretch of time in words, for things that are about to be over. */
+fun soon(s: Int) = if (s < 10) "a few seconds left" else if (s < 55) "about ${(s + 4) / 10 * 10} s left" else if (s < 3300) "about ${(s + 30) / 60} min left" else "about ${(s + 1800) / 3600} h left"
+
+/** How loud one column of a picture of speech is, from 0 to 1. */
+fun loudness(d: ByteArray, column: Int): Float { var s = 0f; val at = column * Sonagram.ROWS; for (r in 2 until 60) s += d[at + r].toInt() and 255; return (s / (58 * 255f) * 1.9f).coerceIn(0f, 1f) }
+
 /** Loudness along a picture of speech, squeezed into [n] bars. */
 private fun bars(p: Picture, n: Int) = FloatArray(n) { i ->
     val a = i * p.width / n; val z = maxOf(a + 1, (i + 1) * p.width / n); var top = 0f
-    for (c in a until minOf(z, p.width)) { var s = 0f; for (r in 2 until 60) s += p.data[c * Sonagram.ROWS + r].toInt() and 255; top = maxOf(top, s / (58 * 255f)) }
-    (top * 1.9f).coerceIn(.05f, 1f)
+    for (c in a until minOf(z, p.width)) top = maxOf(top, loudness(p.data, c))
+    top.coerceAtLeast(.05f)
 }
 
 /** A clip as bars. While it converts, the voice's face eats its way along and leaves its own colour behind. */
-@Composable fun Eaten(picture: Picture, progress: Float?, look: Look, modifier: Modifier = Modifier) {
-    val heights = remember(picture) { bars(picture, 64) }; val rest = MaterialTheme.colorScheme.onSurface; val still = rememberStill()
+@Composable fun Eaten(picture: Picture, progress: Float?, look: Look, modifier: Modifier = Modifier, rest: Color = MaterialTheme.colorScheme.onSurface, count: Int = 64) {
+    val heights = remember(picture) { bars(picture, count) }; val still = rememberStill()
     var t by remember { mutableFloatStateOf(0f) }
     if (progress != null && !still) LaunchedEffect(Unit) { while (true) withFrameNanos { t = it / 1e9f % 1000f } }
     Canvas(modifier.clipToBounds()) {
@@ -94,14 +102,14 @@ enum class Tone { Plain, Ink }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun Fader(title: String, about: String, value: Float, range: ClosedFloatingPointRange<Float>, show: (Float) -> String, onChange: (Float) -> Unit, steps: Int = 0, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth().padding(horizontal = Gutter)) {
+@Composable fun Fader(title: String, about: String, value: Float, range: ClosedFloatingPointRange<Float>, show: (Float) -> String, onChange: (Float) -> Unit, steps: Int = 0, modifier: Modifier = Modifier, enabled: Boolean = true) = Column(modifier.fillMaxWidth().padding(horizontal = Gutter)) {
     val c = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.Bottom) { Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Text(show(value), style = MaterialTheme.typography.titleLarge) }
     Text(about, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-    Slider(value, onChange, Modifier.padding(top = 4.dp).semantics { contentDescription = title; stateDescription = show(value) }, valueRange = range, steps = steps,
-        thumb = { Canvas(Modifier.size(34.dp)) { drawCircle(c.onSurface) } },
+    Slider(value, onChange, Modifier.padding(top = 4.dp).semantics { contentDescription = title; stateDescription = show(value) }, enabled, valueRange = range, steps = steps,
+        thumb = { Canvas(Modifier.size(34.dp)) { drawCircle(if (enabled) c.onSurface else c.outline) } },
         track = { val at = (value - range.start) / (range.endInclusive - range.start); val from = if (range.start < 0) .5f else 0f
-            Canvas(Modifier.fillMaxWidth().height(16.dp)) { val r = CornerRadius(size.height / 2); drawRoundRect(c.surfaceContainerHighest, cornerRadius = r); val a = minOf(at, from) * size.width; drawRoundRect(c.onSurface, Offset(a, 0f), Size(abs(at - from) * size.width, size.height), r) } })
+            Canvas(Modifier.fillMaxWidth().height(16.dp)) { val r = CornerRadius(size.height / 2); drawRoundRect(c.surfaceContainerHighest, cornerRadius = r); val a = minOf(at, from) * size.width; drawRoundRect(if (enabled) c.onSurface else c.outline, Offset(a, 0f), Size(abs(at - from) * size.width, size.height), r) } })
 }
 
 // Voices ------------------------------------------------------------------------------------------------------------

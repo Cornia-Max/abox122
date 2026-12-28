@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.media.*
 import android.net.Uri
+import android.os.SystemClock
 import app.undertone.App
 import app.undertone.data.ClipStore
 import app.undertone.data.Preview
@@ -21,6 +22,7 @@ class Studio(private val app: App) {
     /** A clip waiting to be converted. [before] is its picture; [after] fills in from the left as the new voice is made. */
     class Source(val name: String, val seconds: Int, val uri: Uri?, val videoType: String?, val frame: Bitmap?, val before: Picture, val after: ByteArray = ByteArray(before.data.size))
     data class State(val recording: Boolean = false, val seconds: Int = 0, val level: Float = 0f, val reading: Float? = null, val source: Source? = null, val converting: Float? = null, val done: File? = null,
+                     /** When converting began, in [SystemClock.elapsedRealtime] time. */ val began: Long = 0,
                      val playing: String? = null, val loading: String? = null, val note: String? = null) { val busy get() = reading != null || converting != null }
     internal val _state = MutableStateFlow(State()); val state: StateFlow<State> = _state
     private val pcm = File(app.cacheDir, "studio.pcm")
@@ -60,7 +62,7 @@ class Studio(private val app: App) {
 
     fun load(uri: Uri, name: String) {
         if (state.value.busy) return
-        stopPlaying(); _state.update { it.copy(reading = 0f, source = null, note = null) }
+        stopPlaying(); _state.update { it.copy(reading = 0f, source = null, note = null, done = null) }; app.keepGoing()
         val earlier = work
         work = app.scope.launch {
             earlier?.cancelAndJoin() // two readers must never share the scratch file
@@ -79,7 +81,7 @@ class Studio(private val app: App) {
     fun convert(v: Voice) {
         val src = state.value.source ?: return
         if (state.value.busy) return
-        stopPlaying(); src.after.fill(0); _state.update { it.copy(converting = 0f, note = null) }
+        stopPlaying(); src.after.fill(0); _state.update { it.copy(converting = 0f, note = null, done = null, began = SystemClock.elapsedRealtime()) }; app.keepGoing()
         work = app.scope.launch {
             val box = src.videoType?.let(::containerFor)
             val sound = File(app.cacheDir, "sound." + (if (box == "webm") "webm" else "m4a"))

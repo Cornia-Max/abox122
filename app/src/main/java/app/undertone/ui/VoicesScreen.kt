@@ -1,8 +1,15 @@
 package app.undertone.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -17,15 +24,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.undertone.App
 import app.undertone.MainActivity
 import app.undertone.R
 import app.undertone.clone.CloneJob
+import app.undertone.clone.EncoderFile
+import app.undertone.clone.Stage
 import app.undertone.data.*
 import app.undertone.live.Live
 import kotlinx.coroutines.launch
@@ -36,16 +49,18 @@ import kotlinx.coroutines.launch
     var editing by remember { mutableStateOf<Voice?>(null) }; var blending by remember { mutableStateOf(false) }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize()) {
         item(span = { GridItemSpan(maxLineSpan) }) { Head("Voices") }
-        item { Maker("Clone a voice", { nav.cloning = true }) { Icn(R.drawable.ic_plus, size = 60.dp, tint = c.onSurface) } }
+        item { val step by app.clone.step.collectAsStateWithLifecycle(); val far = remember(step) { app.clone.overall(step) }
+            if (step == CloneJob.Step.Idle) Maker("Clone a voice", { nav.cloning = true }) { Icn(R.drawable.ic_plus, size = 60.dp, tint = c.onSurface) }
+            else Maker(when (step) { is CloneJob.Step.Recording -> "Recording"; is CloneJob.Step.Done -> "Name it"; is CloneJob.Step.Working -> "Learning, ${(far * 100).toInt()}%"; else -> "On hold" }, { nav.cloning = true }) { Forming(lookOf(app.clone.id), far, Modifier.size(104.dp).clip(CircleShape)) } }
         item { Maker("Blend two", { blending = true }) { val a = lookOf(voices.last()); val b = lookOf(voices[(voices.size - 5).coerceAtLeast(0)])
             Row(Modifier.size(104.dp).clip(CircleShape)) { for ((n, l) in listOf(a, b).withIndex()) Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) { Face(l, Modifier.requiredSize(104.dp).offset(x = if (n == 0) 26.dp else (-26).dp)) } } } }
         gridItems(voices, { it.id }) { v ->
             val here = v.id == live.voiceId; val pose by rememberSpeaking(app, v.id); val l = lookOf(v)
-            Box(Modifier.aspectRatio(.92f).selectable(here, role = Role.RadioButton) { app.live.choose(v) }) {
-                Face(l, Modifier.fillMaxSize(), { pose }, .08f)
+            Box(Modifier.aspectRatio(.86f).selectable(here, role = Role.RadioButton) { app.live.choose(v) }) {
+                Face(l, Modifier.fillMaxSize(), { pose }, .1f)
                 CompositionLocalProvider(LocalContentColor provides Color.Black) {
                     Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(l.skin).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(v.name, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.weight(1f).padding(top = 4.dp, bottom = 8.dp)) { Text(v.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(v.about, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         if (v.kind != Kind.BuiltIn) IconButton({ editing = v }, Modifier.width(40.dp)) { Icn(R.drawable.ic_edit, "Rename or delete ${v.name}", size = 22.dp) }
                         Playing(app, v.id, v.name) { app.studio.preview(v) }
                     }
@@ -57,7 +72,7 @@ import kotlinx.coroutines.launch
     editing?.let { v -> EditDialog(app, v, live) { editing = null } }
     if (blending) BlendSheet(app, voices) { blending = false }
 }
-@Composable private fun Maker(title: String, onClick: () -> Unit, picture: @Composable () -> Unit) = Surface(onClick, Modifier.aspectRatio(.92f), color = MaterialTheme.colorScheme.surfaceContainer) {
+@Composable private fun Maker(title: String, onClick: () -> Unit, picture: @Composable () -> Unit) = Surface(onClick, Modifier.aspectRatio(.86f), color = MaterialTheme.colorScheme.surfaceContainer) {
     Box { Box(Modifier.fillMaxSize().padding(bottom = 40.dp), Alignment.Center) { picture() }; Text(title, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 13.dp), style = MaterialTheme.typography.titleLarge) }
 }
 
@@ -100,39 +115,104 @@ import kotlinx.coroutines.launch
     }
 }
 
+/** A voice that is still being learned: a blank face that fills up with its colour, and wakes once it can speak. */
+@Composable fun Forming(l: Look, far: Float, modifier: Modifier, pose: () -> Pose = { Asleep }) {
+    val c = MaterialTheme.colorScheme; val blank = Look(c.surfaceContainerHighest, c.outline, c.outline, l.cut, l.eyes, l.brow, l.nose, l.mouth, l.beard, l.glasses, l.moustache); val at by animateFloatAsState(far, tween(600), label = "far")
+    Canvas(modifier.clipToBounds()) {
+        val u = minOf(size.width / 100f, size.height / 104f); val mid = Offset(size.width / 2, size.height / 2 + 3 * u); val line = size.height * (1 - at)
+        clipRect(bottom = line) { drawRect(blank.skin); face(blank, pose(), mid, u) }
+        clipRect(top = line) { drawRect(l.skin); face(l, pose(), mid, u) }
+    }
+}
+
 @Composable fun CloneScreen(app: App, close: () -> Unit) {
-    val step by app.clone.step.collectAsStateWithLifecycle(); val activity = LocalActivity.current; val c = MaterialTheme.colorScheme
-    var who by remember { mutableIntStateOf(-1) }; var ask by remember { mutableStateOf(false) }; val withMic = rememberMic(app)
+    val step by app.clone.step.collectAsStateWithLifecycle(); val activity = LocalActivity.current; val c = MaterialTheme.colorScheme; val look = remember(step::class) { lookOf(app.clone.id) }
+    var who by remember { mutableIntStateOf(-1) }; var ask by remember { mutableStateOf(false) }; var sure by remember { mutableStateOf(false) }; val withMic = rememberMic(app); val far = remember(step) { app.clone.overall(step) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) app.clone.fromFile(u, (activity as MainActivity).fileName(u)) }
+    val given = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) app.clone.carryOn(u) }
+    AskToNotify(app, step is CloneJob.Step.Working)
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
-        Head("Clone a voice", { app.clone.reset(); close() })
+        Head("Clone a voice", { app.clone.stopRecording(); close() })
         when (val s = step) {
             CloneJob.Step.Idle -> {
                 Text("Whose voice is it?", Modifier.padding(horizontal = Gutter, vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)
-                for ((i, o) in listOf("Mine" to "I'm the person speaking in the clip.", "Someone who agreed" to "An adult who told me I can clone their voice.").withIndex()) {
-                    Row(Modifier.fillMaxWidth().selectable(who == i, role = Role.RadioButton) { who = i; ask = false }.padding(horizontal = Gutter, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(who == i, null); Column(Modifier.padding(start = 16.dp)) { Text(o.first, style = MaterialTheme.typography.titleLarge); Text(o.second, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) } }
-                }
+                for ((i, o) in listOf("Mine" to "I'm the person speaking in the clip.", "Someone who agreed" to "An adult who told me I can clone their voice.").withIndex()) Option(o.first, o.second, who == i) { who = i; ask = false }
                 if (ask) Problem("First say whose voice this is.", Modifier.padding(top = 14.dp))
-                Sub("Add the voice"); Words("Use any sound or video file, up to an hour. 30 seconds of clear speech is enough. With a longer clip, Undertone picks out the cleanest moments.")
+                Sub("Add the voice"); Words("Use any sound or video file, up to an hour. 30 seconds of clear speech is enough. With a longer clip, Undertone picks out the clearest moments. Singing works too, best without music behind it.")
                 Keys(Modifier.padding(top = 18.dp)) { Key("Choose a file", { if (who < 0) ask = true else pick.launch(arrayOf("*/*")) }, Modifier.weight(1.6f), R.drawable.ic_upload, tone = Tone.Ink); Key("Record", { if (who < 0) ask = true else withMic(app.clone::record) }, Modifier.weight(1f), R.drawable.ic_mic) }
-                if (app.clone.needsDownload) Text("The first time, this downloads 387 MB, so use Wi-Fi. Your clip never leaves the phone.", Modifier.padding(horizontal = Gutter, vertical = 16.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                val (have, all) = app.clone.fetched
+                Text((if (!app.clone.needsDownload) "" else if (have > 0) "$have of $all MB of the voice tool is already here. The rest follows. " else "The first time, this downloads $all MB, so use Wi-Fi. ") + "Your clip never leaves the phone.", Modifier.padding(horizontal = Gutter, vertical = 16.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             }
             is CloneJob.Step.Recording -> {
                 Text(clock(s.seconds), Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.displayLarge); Meter(s.level, Modifier.padding(horizontal = Gutter, vertical = 18.dp))
                 Words(if (s.seconds < 30) "Read something aloud the way you normally talk. Aim for 30 seconds." else "That's enough. Keep going if you like.")
                 Keys(Modifier.padding(top = 22.dp)) { Key("Finish", app.clone::stopRecording, Modifier.weight(1f), R.drawable.ic_stop, s.seconds >= 10, Tone.Ink) }
             }
-            is CloneJob.Step.Working -> { Text("${(s.progress * 100).toInt()}%", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.displayLarge); Meter(s.progress, Modifier.padding(horizontal = Gutter, vertical = 18.dp)); Words(s.what); Keys(Modifier.padding(top = 22.dp)) { Key("Cancel", app.clone::reset, Modifier.weight(1f)) } }
-            is CloneJob.Step.Failed -> { Problem(s.why); Keys(Modifier.padding(top = 20.dp)) { Key("Try another clip", app.clone::reset, Modifier.weight(1f), tone = Tone.Ink) } }
-            is CloneJob.Step.Done -> Learnt(app, s, close)
+            is CloneJob.Step.Done -> Learnt(app, s, look, close)
+            else -> {
+                Row(Modifier.fillMaxWidth().padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
+                    Forming(look, far, Modifier.size(132.dp).clip(CircleShape)); Text("${(far * 100).toInt()}%", Modifier.padding(start = 20.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.displayLarge, maxLines = 1)
+                }
+                when (s) {
+                    is CloneJob.Step.Working -> {
+                        Spacer(Modifier.height(22.dp)); for (t in Stage.entries) StageRow(t, s, app.clone.fetched)
+                        Words("You can leave this page, open another app or turn the screen off. Everything is saved as it goes.", Modifier.padding(top = 18.dp))
+                        Keys(Modifier.padding(top = 20.dp)) { Key("Pause", app.clone::pause, Modifier.weight(1f)) }
+                    }
+                    is CloneJob.Step.Paused, is CloneJob.Step.Failed -> {
+                        val failed = s as? CloneJob.Step.Failed; val again = failed?.again != false; Spacer(Modifier.height(22.dp))
+                        if (failed != null) Problem(failed.why) else Text("On hold", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.headlineSmall)
+                        if (again) { val (have, all) = app.clone.fetched
+                            Words(if ((s as? CloneJob.Step.Paused)?.made == true) "The voice is learned. It only needs a name." else "Nothing is lost. Your clip${if (!app.clone.needsDownload) " and the voice tool are" else if (have > 0) " and $have of $all MB are" else " is"} saved on this phone.", Modifier.padding(top = 10.dp)) }
+                        Keys(Modifier.padding(top = 20.dp)) {
+                            if (!again) Key("Choose another clip", app.clone::discard, Modifier.weight(1f), tone = Tone.Ink)
+                            else if (sure) { Key("Delete it", { sure = false; app.clone.discard() }, Modifier.weight(1f)); Key("Keep it", { sure = false }, Modifier.weight(1f), tone = Tone.Ink) }
+                            else { Key(if (failed != null) "Try again" else "Carry on", { app.clone.carryOn() }, Modifier.weight(1.6f), tone = Tone.Ink); Key("Delete", { sure = true }, Modifier.weight(1f), R.drawable.ic_trash) }
+                        }
+                        if (sure) Words("This deletes your clip. The voice tool stays.", Modifier.padding(top = 12.dp))
+                        if (failed?.blocked == true) {
+                            Sub("Get it with your browser"); Words("Browsers often get through where apps can't. Download the file there, then come back and pick it from your downloads.")
+                            Keys(Modifier.padding(top = 16.dp)) { Key("Open browser", { runCatching { activity?.startActivity(Intent(Intent.ACTION_VIEW, EncoderFile.LINK.toUri())) } }, Modifier.weight(1f)); Key("Pick the file", { given.launch(arrayOf("*/*")) }, Modifier.weight(1f), R.drawable.ic_upload) }
+                        }
+                    }
+                    else -> {}
+                }
+            }
         }
     }
 }
 
-@Composable private fun Learnt(app: App, d: CloneJob.Step.Done, close: () -> Unit) {
+/** One thing out of a few. */
+@Composable fun Option(title: String, about: String, on: Boolean, note: String? = null, choose: () -> Unit) = Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton, onClick = choose).padding(horizontal = Gutter, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    RadioButton(on, null); Column(Modifier.weight(1f).padding(start = 16.dp)) { Text(title, style = MaterialTheme.typography.titleLarge); Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (note != null) Text(note, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+}
+
+/** What is done, what is going on and what is still to come. */
+@Composable private fun StageRow(t: Stage, s: CloneJob.Step.Working, fetched: Pair<Int, Int>) {
+    val c = MaterialTheme.colorScheme; val now = t == s.stage; val done = t < s.stage || t == Stage.Fetching && fetched.first == fetched.second
+    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 9.dp), verticalAlignment = if (now) Alignment.Top else Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(if (done || now) c.onSurface else c.surfaceContainerHighest), Alignment.Center) { if (done) Icn(R.drawable.ic_check, "Done", tint = c.background, size = 18.dp) else if (now) Box(Modifier.size(10.dp).background(c.background, CircleShape)) }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(when (t) { Stage.Reading -> "Read your clip"; Stage.Choosing -> "Find the clearest moments"; Stage.Fetching -> "Get the voice tool, once"; Stage.Learning -> "Learn the voice"; Stage.Sampling -> "Say something with it" }, style = MaterialTheme.typography.titleLarge, color = if (done || now) c.onSurface else c.onSurfaceVariant)
+            if (now) {
+                Meter(s.progress, Modifier.padding(top = 9.dp))
+                s.download?.let { d -> Text(d.trouble ?: buildString { append("${d.have / 1_000_000} of ${d.bytes / 1_000_000} MB"); d.secondsLeft?.let { append(", ${soon(it)}") } }, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+            }
+        }
+    }
+}
+
+/** On newer phones, asks once whether progress may be shown while the app is out of sight. Nothing depends on the answer. */
+@Composable fun AskToNotify(app: App, now: Boolean) {
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(now) { if (now && Build.VERSION.SDK_INT >= 33 && !app.settings.asked && ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) { app.settings.asked = true; ask.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+}
+
+@Composable private fun Learnt(app: App, d: CloneJob.Step.Done, look: Look, close: () -> Unit) {
     var name by remember { mutableStateOf(d.name.take(24)) }; val l = d.learned; val playing = app.studio.state.collectAsState().value.playing == "clone"
-    // Nobody has a face until the voice is saved, so this one is still a blank.
-    Eaten(d.preview.picture, null, lookOf(app.voices[null]), Modifier.fillMaxWidth().height(120.dp).padding(horizontal = Gutter))
+    val pose by rememberSpeaking(d.preview.picture, playing)
+    Column(Modifier.fillMaxWidth().background(look.skin)) { Face(look, Modifier.fillMaxWidth().height(210.dp), { pose }); Eaten(d.preview.picture, null, look, Modifier.fillMaxWidth().height(64.dp).padding(start = Gutter, end = Gutter, bottom = 16.dp), Color.Black) }
     Sub(listOf("Expect a rough likeness", "Expect a fair likeness", "Expect a good likeness", "A great clip to learn from")[l.grade])
     Words(buildString {
         append("Learned from the best ${CloneJob.span(l.usedSeconds)} of ${CloneJob.span(l.totalSeconds)}. ")

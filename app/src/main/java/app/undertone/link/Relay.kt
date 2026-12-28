@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
  * Another app's microphone on its way through the voice. The app hands over a few milliseconds at a time and must get
  * the same amount back at once, while the engine works in larger steps, so there is a queue on either side of it.
  */
-class Relay(val owner: Any, val rate: Int, private val now: () -> Long = { System.nanoTime() / 1_000_000 }) : Feed {
+class Relay(val owner: Any, val rate: Int, private val cushion: () -> Int = { 0 }, private val now: () -> Long = { System.nanoTime() / 1_000_000 }) : Feed {
     private val up = Resampler(rate, SAMPLE_RATE); private val down = Resampler(SAMPLE_RATE, rate)
     private val gathered = FloatQueue(); private val chunks = LinkedBlockingQueue<FloatArray>(); private val out = FloatQueue()
     @Volatile private var heard = now(); @Volatile private var lost = false
@@ -19,6 +19,8 @@ class Relay(val owner: Any, val rate: Int, private val now: () -> Long = { Syste
     internal val held get() = synchronized(out) { out.size }
     /** How much is left in hand when skipping. Grows when the sound runs out, and shrinks again when all stays well. */
     private var reserve = rate / 25 // 40 ms
+    /** What the person asked to have in hand at all times, on top of that. */
+    private val extra get() = cushion() * (rate / 1000)
     private var playing = false; private var least = Int.MAX_VALUE; private var since = 0; private var calm = 0; private var limit = 6
 
     /** Nothing has come in for a while: the app has closed its microphone. */
@@ -40,7 +42,7 @@ class Relay(val owner: Any, val rate: Int, private val now: () -> Long = { Syste
      */
     private fun play(n: Int): FloatArray {
         if (!playing) {
-            if (out.size < n + rate / 25) return FloatArray(n)
+            if (out.size < n + rate / 25 + extra) return FloatArray(n)
             playing = true; least = Int.MAX_VALUE; since = 0
             return ramp(out.take(n), true)
         }
@@ -49,7 +51,7 @@ class Relay(val owner: Any, val rate: Int, private val now: () -> Long = { Syste
         least = minOf(least, out.size); since += n; calm += n
         if (calm > rate * 30) { calm = 0; reserve = maxOf(reserve * 4 / 5, rate / 25) }
         // [least] is what was still in hand at the tightest moment of the last seconds.
-        if (since > rate * 4) { if (least > reserve + rate / 25) { val skip = minOf(n, least - reserve); if (rms(out.peek(skip)) < .002f) { out.drop(skip); least -= skip } } else { least = Int.MAX_VALUE; since = 0 } }
+        if (since > rate * 4) { if (least > reserve + extra + rate / 25) { val skip = minOf(n, least - reserve - extra); if (rms(out.peek(skip)) < .002f) { out.drop(skip); least -= skip } } else { least = Int.MAX_VALUE; since = 0 } }
         return y
     }
     /** Takes the click out of a start or a stop. */

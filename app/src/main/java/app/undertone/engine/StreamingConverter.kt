@@ -15,7 +15,9 @@ import kotlin.math.min
  * lines up with input sample n; it becomes available about 300 ms later.
  */
 class StreamingConverter(private val m: VoiceModels, @Volatile var timbre: Timbre, steps: Int = 2, private val gaussian: () -> Float = gaussianSource()) {
-    private val times = when (steps) { 1 -> floatArrayOf(1f, 0f); 2 -> floatArrayOf(1f, .8f, 0f); else -> floatArrayOf(1f, .667f, .333f, 0f) }
+    /** How many times each piece is refined: more sounds better and takes longer. May change while it runs. */
+    @Volatile var steps = steps
+    private fun times() = when (steps) { 1 -> floatArrayOf(1f, 0f); 2 -> floatArrayOf(1f, .8f, 0f); else -> floatArrayOf(1f, .667f, .333f, 0f) }
 
     private val pcm = FloatQueue(16_384)
     private val features = FloatQueue(80 * 64)
@@ -80,7 +82,7 @@ class StreamingConverter(private val m: VoiceModels, @Volatile var timbre: Timbr
     }
 
     private fun decode() {
-        val voice = timbre
+        val voice = timbre; val times = times()
         val x = FloatArray(16 * 80)
         overlapNoise.copyInto(x)
         for (i in 4 * 80 until x.size) x[i] = gaussian()

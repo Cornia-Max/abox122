@@ -83,7 +83,7 @@ class Links(private val app: App) {
 
     fun make(id: String) {
         if (job?.isActive == true) return
-        change(id) { it.copy(stage = Stage.Making, progress = 0f, note = null) }
+        change(id) { it.copy(stage = Stage.Making, progress = 0f, note = null) }; app.keepGoing()
         job = app.scope.launch {
             val dir = File(waiting, id)
             val r = withContext(Dispatchers.Default) { runCatching {
