@@ -51,7 +51,8 @@ import kotlinx.coroutines.withContext
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
         item { Head("Apps") }
         if (ready.isNotEmpty()) {
-            item { Row(Modifier.fillMaxWidth().background(if (live.inApps) lookOf(voice).skin else c.surfaceContainer).toggleable(live.inApps, role = Role.Switch, onValueChange = app.live::inApps).padding(start = 14.dp, end = Gutter, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Only once one of them really has the voice.
+            if (ready.any { it.stage == Links.Stage.Ready }) item { Row(Modifier.fillMaxWidth().background(if (live.inApps) lookOf(voice).skin else c.surfaceContainer).toggleable(live.inApps, role = Role.Switch, onValueChange = app.live::inApps).padding(start = 14.dp, end = Gutter, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val ink = if (live.inApps) Color.Black else c.onSurface
                 Face(lookOf(voice), Modifier.size(64.dp).clip(CircleShape), { if (live.inApps) Pose() else Asleep })
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(if (live.inApps) "You're ${voice.name} in these apps" else "These apps hear your own voice", style = MaterialTheme.typography.titleLarge, color = ink) }

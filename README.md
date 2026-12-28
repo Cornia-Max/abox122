@@ -3,7 +3,7 @@
 An Android voice changer that rebuilds your speech in another voice instead of shifting its pitch. It works live, on
 sound and video files, and inside other apps that use the microphone. Everything runs on the phone.
 
-<img src="docs/screens/live_on.png" width="200"> <img src="docs/screens/convert_working.png" width="200"> <img src="docs/screens/voices.png" width="200"> <img src="docs/screens/apps_first.png" width="200">
+<img src="docs/screens/live_on.png" width="200"> <img src="docs/screens/convert_working.png" width="200"> <img src="docs/screens/voices.png" width="200"> <img src="docs/screens/apps.png" width="200">
 
 ## What it does
 
@@ -37,6 +37,8 @@ sound and video files, and inside other apps that use the microphone. Everything
 - On an Android 13 emulator: making an app voice-ready and swapping it in through Android's own installer, then a real
   WebRTC call from that app. Its microphone carried the sound Undertone put there, and the phone's own microphone again
   once switched off. The same for the other ways of reading `AudioRecord` (16-bit, float, bytes, buffers, stereo).
+  The finished 1.1 build was also used by hand from the Apps screen to the swapped-in app, with the real voice engine, but
+  that emulator's microphone is silent, so only on a desktop has real speech gone through the link.
   Version 1.0's main screens, live mode and video conversion, and reading MP3, M4A, WAV, OGG, FLAC, MP4, WebM, MKV and MOV.
 - On a desktop, with the app's own code: the voice engine, cloning from a messy ten-minute recording, the cloning
   download, and the call microphone through a real WebRTC connection.
